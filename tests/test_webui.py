@@ -73,7 +73,7 @@ def server(tmp_path, monkeypatch):
                          "filter_reason": "title not in target titles"})
     conn.commit()
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()
 
@@ -164,7 +164,7 @@ def _hold_port(handler):
     import threading
     from http.server import ThreadingHTTPServer
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     return httpd
 
 

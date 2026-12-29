@@ -24,13 +24,14 @@ CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT,
   jobs_found TEXT, new_jobs INTEGER, passed_filters INTEGER, emailed INTEGER,
-  errors TEXT, filters_off TEXT
+  errors TEXT, filters_off TEXT, quick INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS linkedin_queries (key TEXT PRIMARY KEY, last_success TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 """
 # columns added after the first release: (table, column, definition)
-MIGRATIONS = [("jobs", "score_partial", "INTEGER DEFAULT 0"), ("jobs", "description_tries", "INTEGER DEFAULT 0")]
+MIGRATIONS = [("jobs", "score_partial", "INTEGER DEFAULT 0"), ("jobs", "description_tries", "INTEGER DEFAULT 0"),
+              ("runs", "quick", "INTEGER DEFAULT 0")]  # quick: a 15-minute check that skipped the job boards
 
 JOB_COLS = ["source", "source_job_id", "url", "title", "company", "location", "work_model",
             "employment_type", "salary_min", "salary_max", "salary_currency", "salary_interval",
@@ -69,9 +70,9 @@ def run_lock(path):
         yield True
 
 
-def start_run(conn, started_at, filters_off) -> int:
-    cur = conn.execute("INSERT INTO runs(started_at, filters_off) VALUES (?, ?)",
-                       (started_at, json.dumps(filters_off)))
+def start_run(conn, started_at, filters_off, quick=False) -> int:
+    cur = conn.execute("INSERT INTO runs(started_at, filters_off, quick) VALUES (?, ?, ?)",
+                       (started_at, json.dumps(filters_off), int(quick)))
     conn.commit()
     return cur.lastrowid
 

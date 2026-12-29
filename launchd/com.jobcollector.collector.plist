@@ -10,11 +10,12 @@
     <string>-m</string>
     <string>collector</string>
     <string>run</string>
+    <string>--due</string>
   </array>
   <key>WorkingDirectory</key>
   <string>__ROOT__</string>
   <key>StartInterval</key>
-  <integer>7200</integer>
+  <integer>900</integer>
   <key>RunAtLoad</key>
   <true/>
   <key>StandardOutPath</key>

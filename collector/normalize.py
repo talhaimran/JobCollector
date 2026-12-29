@@ -2,7 +2,7 @@
 import html
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 FIELDS = ["source", "source_job_id", "url", "title", "company", "location", "work_model",
@@ -203,6 +203,12 @@ def feed_timestamp(j: dict) -> str | None:
     stamps = [_iso(j.get(k)) for k in ("updated_at", "first_published", "createdAt", "updatedAt", "publishedAt")]
     stamps = [s for s in stamps if s]
     return max(stamps, key=parse_dt) if stamps else None
+
+
+def is_due(last: str | None, minutes: float, now: datetime) -> bool:
+    """Has `minutes` passed since `last`? Five minutes early counts (ticks aren't exact), and so does a `last` in the
+    future: the computer's clock moved back."""
+    return not last or not parse_dt(last) <= now < parse_dt(last) + timedelta(minutes=minutes - 5)
 
 
 def parse_dt(s: str) -> datetime:

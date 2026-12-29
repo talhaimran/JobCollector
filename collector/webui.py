@@ -169,7 +169,8 @@ def apply_profile(text: str, prof: dict, cutoff) -> str:
 
 
 def apply_schedule(env: dict) -> str | None:
-    """Install/replace this computer's scheduled job when the saved interval differs from the installed one.
+    """Install this computer's scheduled job if it's missing. The hours are read from .env at each check, so only a schedule
+    from version 0.2 or older, which runs every N hours, needs replacing when they change.
     Returns a message for the page, or None when nothing changed."""
     platform, hours = env.get("SCHEDULE_PLATFORM"), env.get("SCHEDULE_HOURS")
     if platform is None or hours is None:
@@ -177,13 +178,27 @@ def apply_schedule(env: dict) -> str | None:
     if platform != schedule.this_platform():
         return (f"Schedule saved for {platform} but not applied: this computer is {schedule.this_platform()}. "
                 f"Run `python -m collector schedule install` on the {platform} computer.")
-    if schedule.installed_hours() == hours:
+    if schedule.installed_minutes() in (config.TICK_MINUTES, hours * 60):
         return None  # reinstalling would start an unneeded run
     try:
-        return schedule.install(platform, hours)
+        return schedule.install(platform)
     except (SystemExit, subprocess.CalledProcessError, OSError) as e:
         detail = getattr(e, "stderr", None) or e
         return f"Settings saved, but the schedule wasn't applied: {str(detail).strip()[:200]}"
+
+
+def schedule_state() -> dict:
+    """old: a schedule from before the 15-minute checks; the page offers to replace it."""
+    have = schedule.installed_minutes()
+    return {"minutes": have, "old": have is not None and have != config.TICK_MINUTES}
+
+
+def upgrade_schedule() -> dict:
+    try:
+        msg = schedule.install(schedule.this_platform())
+    except (SystemExit, subprocess.CalledProcessError, OSError) as e:
+        raise ValueError(f"The schedule wasn't changed: {str(getattr(e, 'stderr', None) or e).strip()[:200]}") from None
+    return {**schedule_state(), "message": msg}
 
 
 def save_config(body: dict) -> str | None:
@@ -284,6 +299,9 @@ def _start_run() -> bool:
     last = db.last_runs(db.connect(config.DB_PATH), 1)
     RUN["after_id"] = last[0]["id"] if last else 0  # only a run newer than this is "the" result
     if _lock_held():
+        if last and last[0]["quick"] and not last[0]["finished_at"]:
+            RUN["watching"] = False
+            raise Busy("A quick check of your companies is running. Try again in a minute.")
         RUN["proc"] = None
         if last and not last[0]["finished_at"]:  # the check we join already wrote its run row
             RUN["after_id"] -= 1
@@ -378,6 +396,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, read_config())
             if u.path == "/api/run":
                 return self._send(200, run_status(conn))
+            if u.path == "/api/schedule":
+                return self._send(200, schedule_state())
             if u.path == "/api/folder":
                 return self._send(200, folder.describe(q.get("path", "")))
             return self._send(404, {"error": "not found"})
@@ -398,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {**read_config(), "schedule_message": msg})
             if u.path == "/api/run":
                 return self._send(200, {"started": start_run()})
+            if u.path == "/api/schedule":
+                return self._send(200, upgrade_schedule())
             if u.path == "/api/folder/choose":
                 return self._send(200, {"path": folder.choose_native()})
             if u.path == "/api/folder":

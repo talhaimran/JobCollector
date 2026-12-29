@@ -113,7 +113,7 @@ def test_blocked_raises_and_pipeline_records_it(conn, s):
         randstad.fetch(conn, s, get=FakeSite(status=429), sleep=lambda x: None, now=NOW)
     def blocked(conn, s):
         raise requests.HTTPError("429")
-    jobs, found, errors, _ = pipeline.collect(conn, s, lambda s: ([], {}, {}), lambda c: [],
+    jobs, found, errors, _, _ = pipeline.collect(conn, s, NOW, lambda s: ([], {}, {}), lambda *a: ([], {}),
                                               lambda conn, s: {"jobs": [], "refreshed": {}, "found": 0, "errors": [], "skipped": "x"},
                                               {"randstad": blocked})
     assert errors["randstad"] == ["randstad: HTTPError: 429"] and jobs == []

@@ -131,7 +131,7 @@ def test_known_jobs_skipped_and_errors_recorded(conn, s):
     assert roberthalf.fetch(conn, s, get=FakeSite(), sleep=lambda x: None, now=NOW) == []
     def blocked(conn, s):
         return roberthalf.fetch(conn, s, get=FakeSite(status=403), sleep=lambda x: None, now=NOW)
-    _, _, errors, _ = pipeline.collect(conn, s, lambda s: ([], {}, {}), lambda c: [],
+    _, _, errors, _, _ = pipeline.collect(conn, s, NOW, lambda s: ([], {}, {}), lambda *a: ([], {}),
                                        lambda conn, s: {"jobs": [], "refreshed": {}, "found": 0, "errors": [], "skipped": "x"},
                                        {"roberthalf": blocked})
     assert errors["roberthalf"] == ["roberthalf: HTTPError: 403"]

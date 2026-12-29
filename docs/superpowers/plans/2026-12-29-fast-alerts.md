@@ -25,7 +25,8 @@ per-company dict kept in the `kv` table (ETag, last good check, failures in a ro
 
 - **Newest first, not by title.** With no search text, Workday and Phenom (`sortBy=Most recent`) list newest first; with search
   text Workday sorts by relevance. So one list request covers every title, and the reader stops at the first page of old jobs.
-- **Age window** is 24 h, or the time since the company was last read if longer, so a computer that slept misses nothing.
+- **Age window** is 24 h, or the time since the company was last read if longer (at most 3 days), so a computer that slept over a
+  weekend misses nothing.
 - **LinkedIn light checks sit behind `LINKEDIN_LIGHT` (off).** The design makes them a trial; off means today's sweeps, unchanged.
 - **Old Windows schedules keep running `run-collector.cmd` unchanged.** New ones run `run-collector.pyw` with `pythonw`, because
   a console window flashing every 15 minutes would take the keyboard focus.
@@ -35,7 +36,7 @@ per-company dict kept in the `kv` table (ETag, last good check, failures in a ro
 ## Review Focus
 
 1. A run that dies after reading a feed but before saving: the ETag must not be stored, or those jobs are lost.
-2. Titles changed in Settings while a feed is unchanged: the new titles must be applied (no 304 shortcut).
+2. A company unticked and ticked again weeks later: its window is capped at 3 days, not weeks of old jobs.
 3. The computer's clock moving back: nothing may stay "not due" until the old time passes.
 4. A profile with a hand-written company line the app can't read: saving Settings must not delete it.
 5. A pasted link or company name containing `;`, `|`, a newline or HTML: refused or escaped, never a new profile line.
@@ -54,7 +55,7 @@ Files: `collector/companies.json`, `sources/companies.py`, `sources/feeds.py`, `
 Produces: `JsonClient(session=None, sleep=...)`.`request(method, url, **kw)`; `companies.READERS`, `companies.load()`,
 `companies.check(conn, s, c, now, client) -> (jobs, state)`, `companies.failing(conn) -> set[str]`,
 `companies.from_link(url) -> TargetCompany`; `settings.valid_board(system, board) -> bool`; `filters.title_reason(job, s)`.
-- [ ] Tests: 304 returns nothing; ETag saved only after jobs are; settings change re-reads; Greenhouse opens only new fitting
+- [ ] Tests: 304 returns nothing; ETag saved only after jobs are; Greenhouse opens only new fitting
   jobs; three failures flag, one success clears; links for five systems; every shipped entry valid and unique.
 - [ ] Implement, suite green, commit.
 

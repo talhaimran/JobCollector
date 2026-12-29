@@ -1,35 +1,51 @@
-"""Shared HTTP helpers: retrying JSON getter for the company feeds, polite page client for the boards."""
-import logging
+"""Shared HTTP helpers: a client for the companies' careers systems, a browser-like one for the boards."""
 import random
 import time
 
 import requests
 
-from .. import config
+from .. import config, db, filters
+from ..normalize import parse_dt
 
-log = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "job-collector/1.0 (personal job search; low volume)"}
 
 
-def get_json(url: str, tries: int = 3):
-    for attempt in range(tries):
-        try:
-            r = requests.get(url, headers=HEADERS, timeout=config.HTTP_TIMEOUT)
-            if r.status_code == 429 or r.status_code >= 500:
-                raise requests.HTTPError(f"HTTP {r.status_code}", response=r)
-            r.raise_for_status()
-            return r.json()
-        except requests.HTTPError as e:
-            if e.response is not None and e.response.status_code < 500 and e.response.status_code != 429:
-                raise  # 404 etc: wrong board name, retrying won't help
-            if attempt == tries - 1:
-                raise
-        except requests.RequestException:
-            if attempt == tries - 1:
-                raise
-        wait = 5 * 2 ** attempt
-        log.warning("%s failed, retrying in %ss", url, wait)
-        time.sleep(wait)
+class JsonClient:
+    """Requests to the companies' careers systems, with a short random pause before each. Errors raise: the company is
+    tried again at the next check."""
+
+    def __init__(self, session=None, sleep=time.sleep):
+        self._session, self._sleep = session or requests.Session(), sleep
+
+    def request(self, method, url, headers=None, **kw):
+        self._sleep(random.uniform(*config.COMPANY_DELAY_SECONDS))
+        r = self._session.request(method, url, headers={**HEADERS, **(headers or {})}, timeout=config.HTTP_TIMEOUT, **kw)
+        r.raise_for_status()
+        return r
+
+
+def unless_gone(fetch, fallback):
+    """fetch(), or the fallback when that page no longer exists: one closed job mustn't stop the company's others."""
+    try:
+        return fetch()
+    except requests.HTTPError as e:
+        if e.response.status_code not in (404, 410):
+            raise
+        return fallback
+
+
+def newest_first(conn, s, since, page, brief, full) -> list[dict]:
+    """New jobs from a careers site that lists its newest first, one page at a time. It stops at the first page with nothing
+    new. page(n) -> raw jobs; brief(raw) -> job; full(raw, job) -> job with its description, for titles that fit."""
+    since, jobs = since.replace(hour=0, minute=0, second=0, microsecond=0), []  # some sites give only a date
+    for n in range(config.COMPANY_MAX_PAGES):
+        new = [(raw, j) for raw, j in ((raw, brief(raw)) for raw in page(n))
+               if (not j["posted_at"] or parse_dt(j["posted_at"]) >= since)
+               and not db.seen(conn, j["source"], j["source_job_id"], j["url"])]
+        if not new:
+            break
+        jobs += [j if filters.title_reason(j, s) else unless_gone(lambda: full(raw, j), j) for raw, j in new]
+    return jobs
 
 
 class PoliteClient:

@@ -46,7 +46,7 @@ def cmd_run(args):
             logging.warning("The data folder changed to %s while this check was starting; skipping it. "
                             "The next check uses the new folder.", moved)
             return
-        pipeline.run(dry_run=args.dry_run)
+        pipeline.run(dry_run=args.dry_run, only_due=args.due)
 
 
 def cmd_report(_):
@@ -84,10 +84,11 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="fetch, filter, score, save, email")
     r.add_argument("--dry-run", action="store_true", help="print the email instead of sending it")
+    r.add_argument("--due", action="store_true", help="check only what is due (what the schedule runs every 15 minutes)")
     r.set_defaults(func=cmd_run)
     sub.add_parser("settings", help="print the parsed Job Search Settings").set_defaults(func=cmd_settings)
     sub.add_parser("report", help="last 10 runs and source speed").set_defaults(func=cmd_report)
-    sc = sub.add_parser("schedule", help="install/remove the every-N-hours run (launchd or Task Scheduler)")
+    sc = sub.add_parser("schedule", help="install/remove the scheduled checks (launchd or Task Scheduler)")
     sc.add_argument("action", choices=["install", "uninstall", "status"])
     sc.set_defaults(func=lambda a: print(getattr(__import__("collector.schedule", fromlist=["x"]), a.action)()))
     u = sub.add_parser("ui", help="local audit + settings page on 127.0.0.1")

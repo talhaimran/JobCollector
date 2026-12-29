@@ -62,8 +62,11 @@ RANDSTAD_MAX_PAGES = 5           # 30 jobs per page; results come by relevance, 
 RANDSTAD_DELAY_SECONDS = (3, 8)
 ROBERTHALF_MAX_PAGES = 4         # 25 jobs per page, newest first
 
-# --- Company feeds --------------------------------------------------------
-FEED_MAX_AGE_HOURS = 24
+# --- Companies to watch --------------------------------------------------------
+FEED_MAX_AGE_HOURS = 24          # a company's first check, and every check while the computer stays on
+FEED_GAP_HOURS = 72              # reach back this far when it was off or asleep longer than that
+COMPANY_MAX_PAGES = 5            # Workday, Dayforce, Phenom: newest first, 10-25 jobs per page
+COMPANY_DELAY_SECONDS = (0.5, 1.5)
 HTTP_TIMEOUT = 30
 
 # --- Email ----------------------------------------------------------------
@@ -78,4 +81,5 @@ SEND_PARTIAL_SCORES = os.getenv("SEND_PARTIAL_SCORES", "false").lower() == "true
 
 # --- Schedule: `python -m collector schedule install` --------------------
 SCHEDULE_PLATFORM = os.getenv("SCHEDULE_PLATFORM") or ("windows" if sys.platform == "win32" else "mac")
-SCHEDULE_HOURS = float(os.getenv("SCHEDULE_HOURS", "2"))
+SCHEDULE_HOURS = float(os.getenv("SCHEDULE_HOURS", "2"))  # the job boards; see TICK_MINUTES
+TICK_MINUTES = 15  # the scheduled job wakes this often and checks only what is due (watched companies: every time)

@@ -24,13 +24,19 @@ LABELS = {
     "base resume": "base_resume",
     "email cutoff": "email_cutoff",
 }
-SYSTEMS = {"greenhouse", "lever", "ashby"}
+# careers system -> what a board looks like; the board becomes part of a web address, so nothing else is let through
+SYSTEMS = {
+    "greenhouse": r"\w[\w.-]*", "lever": r"\w[\w.-]*", "ashby": r"\w[\w. -]*",
+    "workday": r"[\w-]+\.wd\d+/[\w-]+",                      # manulife.wd3/MFCJH_Jobs
+    "dayforce": r"[\w-]+/[\w-]+",                            # ogc/CANDIDATEPORTAL
+    "phenom": r"[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(/[\w-]+)*",  # careers.opentext.com/us/en
+}
 NOT_FILTERS = {"base_resume", "search_locations", "search_radius"}  # blank doesn't switch a filter off
 DEFAULT_RADIUS_MILES = 25
 NEW_LINE_LABELS = {"search_radius": "Search radius (miles)", "salary_floor": "Salary floor (CAD/year)"}
 
 
-@dataclass
+@dataclass(frozen=True)
 class TargetCompany:
     name: str
     system: str
@@ -66,6 +72,10 @@ class Settings:
 
     def radius(self) -> int:
         return int(self.search_radius or DEFAULT_RADIUS_MILES)
+
+
+def valid_board(system: str, board: str) -> bool:
+    return system in SYSTEMS and re.fullmatch(SYSTEMS[system], board, re.ASCII) is not None
 
 
 def _is_heading(line: str) -> bool:
@@ -123,8 +133,8 @@ def parse(text: str) -> Settings:
         elif attr == "target_companies":
             for entry in _split(value, ";"):
                 parts = [p.strip() for p in entry.split("|")]
-                if len(parts) != 3 or not all(parts) or parts[1].lower() not in SYSTEMS:
-                    log.warning("Target company %r ignored: expected 'Name | greenhouse|lever|ashby | board'", entry)
+                if len(parts) != 3 or not all(parts) or not valid_board(parts[1].lower(), parts[2]):
+                    log.warning("Target company %r ignored: expected 'Name | %s | board'", entry, "|".join(SYSTEMS))
                     continue
                 s.target_companies.append(TargetCompany(parts[0], parts[1].lower(), parts[2]))
         else:

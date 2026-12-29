@@ -55,11 +55,11 @@ def no_linkedin(conn, s):
     return {"jobs": [], "refreshed": {}, "found": 0, "errors": [], "skipped": None}
 
 
-def fake_feed(c):
+def fake_feed(conn, s, c, now):
     if c.board == "down":
         raise ConnectionError("boom")
     raw = json.loads((FIX / "greenhouse.json").read_text())["jobs"]
-    return [feeds.NORMALIZERS[c.system](j, c.name) for j in raw]  # same job as li-1 -> duplicate
+    return [feeds.NORMALIZERS[c.system](j, c.name) for j in raw], {}  # same job as li-1 -> duplicate
 
 
 def test_full_run_then_rerun(s, tmp_path):
@@ -91,9 +91,9 @@ def test_full_run_then_rerun(s, tmp_path):
 def test_cross_source_duplicate_not_emailed(s, tmp_path):
     conn = db.connect(tmp_path / "jobs.db")
     s.target_companies = [TargetCompany("Acme", "greenhouse", "acme")]
-    gh = lambda c: [feeds.NORMALIZERS["greenhouse"](
+    gh = lambda conn, s, c, now: ([feeds.NORMALIZERS["greenhouse"](
         {"id": 9, "title": "Project Manager", "absolute_url": "https://gh/9",
-         "location": {"name": "Kitchener, Ontario"}, "content": "Hybrid role. Jira"}, "ACME Ltd.")]
+         "location": {"name": "Kitchener, Ontario"}, "content": "Hybrid role. Jira"}, "ACME Ltd.")], {})
     printed = []
     pipeline.run(True, s, conn, fake_jobspy, gh, out=printed.append, fetch_linkedin=no_linkedin)
     dup = conn.execute("SELECT duplicate_of FROM jobs WHERE source='greenhouse'").fetchone()[0]
@@ -107,7 +107,7 @@ def test_agency_jobs_with_same_title_and_city_are_not_duplicates(s, tmp_path):
     agency = lambda n: normalize._job(source="roberthalf", source_job_id=f"rh-{n}", url=f"https://rh/{n}",
                                       title="Project Manager", company="Robert Half (client not named)",
                                       location="Kitchener, ON, Canada", work_model="hybrid", description="Jira, Agile.")
-    pipeline.run(False, s, conn, lambda s: ([], {}, {}), lambda c: [], send=lambda *a: None, fetch_linkedin=no_linkedin,
+    pipeline.run(False, s, conn, lambda s: ([], {}, {}), lambda *a: ([], {}), send=lambda *a: None, fetch_linkedin=no_linkedin,
                  boards={"roberthalf": lambda conn, s: [agency(1), agency(2)]})
     assert [r[0] for r in conn.execute("SELECT duplicate_of FROM jobs ORDER BY id")] == [None, None]
 
@@ -120,8 +120,7 @@ def test_lock_blocks_second_run(tmp_path):
 
 def test_feed_recent_filter():
     raw = json.loads((FIX / "greenhouse.json").read_text())["jobs"]
-    now = datetime(2026, 11, 18, 20, tzinfo=timezone.utc)
-    assert [j["id"] for j in feeds.recent(raw, 24, now)] == [111]
+    assert [j["id"] for j in feeds.recent(raw, datetime(2026, 11, 17, 20, tzinfo=timezone.utc))] == [111]
 
 
 def test_jobspy_query_shapes(s):
@@ -219,5 +218,5 @@ def test_run_without_email_records_no_error(s, tmp_path, monkeypatch):
     for k in ("EMAIL_FROM", "EMAIL_TO", "SMTP_USER", "SMTP_APP_PASSWORD"):
         monkeypatch.setattr(config, k, "")
     conn = db.connect(tmp_path / "jobs.db")
-    r = pipeline.run(False, s, conn, fake_jobspy, lambda c: [], send=emailer.send, fetch_linkedin=no_linkedin)
+    r = pipeline.run(False, s, conn, fake_jobspy, lambda *a: ([], {}), send=emailer.send, fetch_linkedin=no_linkedin)
     assert "email" not in r["errors"] and r["emailed"] == 0 and r["to_email"] > 0

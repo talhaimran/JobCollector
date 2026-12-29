@@ -1,0 +1,106 @@
+"""Companies to watch: which reader handles which careers system, and what is remembered between checks.
+
+Every reader has listing(client, company), its newest jobs in the site's own form, and
+fetch(conn, s, company, state, since, now, client) -> jobs. `state` is the company's own small dict, kept in the
+kv table: etag, ok_at (last good check) and fails (failures in a row). A reader raises on any error."""
+import json
+import re
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import requests
+
+from .. import config, db
+from ..normalize import parse_dt
+from ..settings import TargetCompany, valid_board
+from . import JsonClient, dayforce, feeds, phenom, workday
+
+READERS = {"greenhouse": feeds, "lever": feeds, "ashby": feeds, "workday": workday, "dayforce": dayforce, "phenom": phenom}
+LIST_PATH = Path(__file__).parent.parent / "companies.json"
+
+
+def load() -> list[dict]:
+    """The companies that ship with the app: name, group, system, board."""
+    return json.loads(LIST_PATH.read_text(encoding="utf-8"))
+
+
+def name(c) -> str:
+    return f"{c.system}:{c.board}"
+
+
+def key(c) -> str:
+    return f"company:{name(c)}"
+
+
+def _state(conn, c) -> dict:
+    return json.loads(db.kv_get(conn, key(c)) or "{}")
+
+
+def check(conn, s, c, now, client=None) -> tuple[list[dict], dict]:
+    """(jobs, state to save once those jobs are saved)."""
+    state = _state(conn, c)
+    window = timedelta(hours=config.FEED_MAX_AGE_HOURS)
+    if state.get("ok_at"):  # the computer may have slept; the cap is for a company ticked again after weeks
+        window = min(max(window, now - parse_dt(state["ok_at"]) + timedelta(hours=1)), timedelta(hours=config.FEED_GAP_HOURS))
+    jobs = READERS[c.system].fetch(conn, s, c, state, now - window, now, client or JsonClient())
+    return jobs, {**state, "ok_at": now.isoformat(), "fails": 0}
+
+
+def after_failure(conn, c) -> dict:
+    state = _state(conn, c)
+    return {**state, "fails": state.get("fails", 0) + 1}
+
+
+def failing(conn) -> set[str]:
+    """Companies that couldn't be read three times in a row, as "system:board"."""
+    rows = conn.execute("SELECT key, value FROM kv WHERE key LIKE 'company:%'")
+    return {r["key"].split(":", 1)[1] for r in rows if json.loads(r["value"]).get("fails", 0) >= 3}
+
+
+# --- adding one by link ---------------------------------------------------------
+def from_link(link: str) -> tuple[str, str]:
+    """(system, board) from a careers page address. Raises ValueError with a message for the page."""
+    link = link.strip()
+    try:
+        u = urlsplit(link if "://" in link else f"https://{link}")
+        host = (u.hostname or "").lower()
+    except ValueError:
+        raise ValueError("That doesn't look like a link.") from None
+    path = [unquote(p) for p in u.path.split("/") if p]
+    if path and re.fullmatch(r"[a-z]{2}(-[A-Za-z]{2,4})?", path[0]) and ("workday" in host or "dayforce" in host):
+        path = path[1:]  # the page's language, e.g. en-US
+    system = board = ""
+    if host in ("boards.greenhouse.io", "job-boards.greenhouse.io"):
+        system, board = "greenhouse", (parse_qs(u.query).get("for") or [""])[0] if path[:1] == ["embed"] else "".join(path[:1])
+    elif host == "jobs.lever.co":
+        system, board = "lever", "".join(path[:1])
+    elif host == "jobs.ashbyhq.com":
+        system, board = "ashby", "".join(path[:1])
+    elif host.endswith(".myworkdayjobs.com"):
+        system, board = "workday", f"{host.removesuffix('.myworkdayjobs.com')}/{''.join(path[:1])}"
+    elif host == "jobs.dayforcehcm.com":
+        system, board = "dayforce", "/".join(path[:2])
+    else:
+        raise ValueError("That company's careers system isn't supported yet. Links from Greenhouse, Lever, Ashby, Workday and "
+                         "Dayforce work: open one of the company's jobs and copy its address.")
+    if not valid_board(system, board):
+        raise ValueError("That link doesn't name a company. Open one of its jobs and copy that address.")
+    return system, board
+
+
+def add(link: str, client=None) -> dict:
+    """The company behind a careers link, once its list has been read. Raises ValueError with a message for the page."""
+    system, board = from_link(link)
+    known = next((i for i in load() if i["system"] == system and i["board"].lower() == board.lower()), None)
+    if known:
+        return {k: known[k] for k in ("name", "system", "board")}
+    client, c = client or JsonClient(), TargetCompany("", system, board)
+    try:
+        READERS[system].listing(client, c)
+        title = client.request("GET", feeds.URLS[system].format(board=board).removesuffix("/jobs")).json().get("name") \
+            if system == "greenhouse" else None
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        raise ValueError("That company's job list couldn't be read. Check the link, or try again later.") from None
+    title = title or re.sub(r"[-_]+", " ", re.split(r"[./]", board)[0]).title()
+    return {"name": " ".join(re.sub(r"[;|]", " ", title).split()), "system": system, "board": board}

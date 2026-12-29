@@ -1,20 +1,23 @@
 """One collector run: fetch -> dedupe -> filter -> score -> save -> email."""
+import json
 import logging
 import sqlite3
+from datetime import datetime, timezone
 
 from . import config, db, emailer, filters, prescore, settings as settings_mod
 from .dedupe import fingerprint
-from .normalize import now_iso
-from .sources import feeds, jobspy_src, linkedin, randstad, roberthalf
+from .normalize import is_due, now_iso
+from .sources import companies, jobspy_src, linkedin, randstad, roberthalf
 
 log = logging.getLogger(__name__)
 # staffing agencies rarely name the client, so company + title + city can't tell two of their jobs apart
 AGENCY_SOURCES = {"randstad", "roberthalf"}
 
 
-def collect(conn, s, fetch_jobspy, fetch_feed, fetch_linkedin, boards=None):
-    """boards: {name: fetch(conn, s) -> jobs} for the boards with their own scraper (Randstad, Robert Half)."""
-    jobs, found, errors, refreshed = [], {}, {}, {}
+def collect(conn, s, now, fetch_jobspy, fetch_company, fetch_linkedin, boards):
+    """boards: {name: fetch(conn, s) -> jobs} for the boards with their own scraper (Randstad, Robert Half), or None when
+    the job boards aren't due. The last result is what to remember about each company once its jobs are saved."""
+    jobs, found, errors, refreshed, states = [], {}, {}, {}, {}
     if s.target_titles:
         try:
             res = fetch_linkedin(conn, s)
@@ -27,7 +30,7 @@ def collect(conn, s, fetch_jobspy, fetch_feed, fetch_linkedin, boards=None):
         except Exception as e:
             log.exception("LinkedIn failed")
             errors["linkedin"] = [f"{type(e).__name__}: {e}"]
-    if s.target_titles:
+    if s.target_titles and boards is not None:
         try:
             js, f, e = fetch_jobspy(s)
             jobs += js
@@ -36,7 +39,7 @@ def collect(conn, s, fetch_jobspy, fetch_feed, fetch_linkedin, boards=None):
         except Exception as e:
             log.exception("JobSpy failed")
             errors["jobspy"] = [f"{type(e).__name__}: {e}"]
-        for name, fetch in (boards or {}).items():
+        for name, fetch in boards.items():
             try:
                 got = fetch(conn, s)
                 jobs += got
@@ -47,14 +50,15 @@ def collect(conn, s, fetch_jobspy, fetch_feed, fetch_linkedin, boards=None):
     for c in s.target_companies:
         key = f"{c.system}:{c.board}"
         try:
-            got = fetch_feed(c)
+            got, states[c] = fetch_company(conn, s, c, now)
             jobs += got
             found[key] = len(got)
             log.info("%s -> %d recent", key, len(got))
         except Exception as e:
             log.warning("%s failed: %s", key, e)
             errors[key] = [f"{key}: {type(e).__name__}: {str(e)[:200]}"]
-    return jobs, found, errors, refreshed
+            states[c] = companies.after_failure(conn, c)
+    return jobs, found, errors, refreshed, states
 
 
 def emailable(row, s) -> bool:
@@ -118,24 +122,36 @@ def refresh(conn, s, refreshed: dict) -> list[dict]:
     return out
 
 
-def run(dry_run=False, s=None, conn=None, fetch_jobspy=jobspy_src.fetch, fetch_feed=feeds.fetch,
-        send=emailer.send, out=print, fetch_linkedin=None, boards=None) -> dict:
+def run(dry_run=False, s=None, conn=None, fetch_jobspy=jobspy_src.fetch, fetch_company=companies.check,
+        send=emailer.send, out=print, fetch_linkedin=None, boards=None, only_due=False, now=None) -> dict | None:
+    """only_due: the scheduled 15-minute check. Watched companies are always due, the job boards every SCHEDULE_HOURS, and
+    LinkedIn keeps its own wait either way. Returns None, leaving no run record, when nothing is due."""
+    now = now or datetime.now(timezone.utc)
     fetch_linkedin = fetch_linkedin or linkedin.sweep
-    boards = boards or {"randstad": randstad.fetch, "roberthalf": roberthalf.fetch}
+    boards = {"randstad": randstad.fetch, "roberthalf": roberthalf.fetch} if boards is None else boards
     s = s or settings_mod.load(config.PROFILE_PATH)
-    log.info("Job Search Settings:\n%s", settings_mod.describe(s))
     conn = conn or db.connect(config.DB_PATH)
+    quick = only_due and not (s.target_titles and is_due(db.kv_get(conn, "boards_checked"), config.SCHEDULE_HOURS * 60, now))
+    if quick and not s.target_companies and not (s.target_titles and linkedin.due(conn, now)[0]):
+        return None
+    if not quick:
+        log.info("Job Search Settings:\n%s", settings_mod.describe(s))
+        db.kv_set(conn, "boards_checked", now.isoformat())  # before reading them: a crash mustn't retry every 15 minutes
     filters_off = s.filters_off()
-    run_id = db.start_run(conn, now_iso(), filters_off)
-    log.info("Run %d started%s", run_id, " (dry run)" if dry_run else "")
+    run_id = db.start_run(conn, now_iso(), filters_off, quick)
+    log.info("Run %d started%s%s", run_id, " (dry run)" if dry_run else "", " (quick check)" if quick else "")
 
-    jobs, found, errors, refreshed = collect(conn, s, fetch_jobspy, fetch_feed, fetch_linkedin, boards)
+    jobs, found, errors, refreshed, states = collect(conn, s, now, fetch_jobspy, fetch_company, fetch_linkedin,
+                                                     None if quick else boards)
     new, passed, to_email = process(conn, s, jobs, run_id)
+    for c, state in states.items():  # only now that the jobs are saved: a crash before this reads the same list again
+        db.kv_set(conn, companies.key(c), json.dumps(state))
+    conn.commit()
     to_email = sorted(to_email + refresh(conn, s, refreshed), key=lambda r: r["prescore_total"], reverse=True)
     stats = {"found": len(jobs), "new": new, "passed": passed}
 
     emailed = 0
-    if to_email or config.SEND_WHEN_EMPTY:
+    if to_email or (config.SEND_WHEN_EMPTY and not quick):
         subject, html_body, text_body = emailer.build(to_email, stats, filters_off, errors)
         if dry_run:
             out(text_body)
