@@ -58,6 +58,7 @@ class Settings:
     dealbreakers: list = field(default_factory=list)
     excluded_companies: list = field(default_factory=list)
     target_companies: list = field(default_factory=list)
+    unread_companies: list = field(default_factory=list)  # entries as written that couldn't be read: kept when saving
     base_resume: str | None = None  # parsed, unused in Phase 1
     email_cutoff: float | None = None
 
@@ -135,6 +136,7 @@ def parse(text: str) -> Settings:
                 parts = [p.strip() for p in entry.split("|")]
                 if len(parts) != 3 or not all(parts) or not valid_board(parts[1].lower(), parts[2]):
                     log.warning("Target company %r ignored: expected 'Name | %s | board'", entry, "|".join(SYSTEMS))
+                    s.unread_companies.append(entry)
                     continue
                 s.target_companies.append(TargetCompany(parts[0], parts[1].lower(), parts[2]))
         else:

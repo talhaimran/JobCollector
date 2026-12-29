@@ -300,7 +300,7 @@ def test_run_now_joins_a_check_already_running(server, tmp_path):
 
 def test_setup_wizard_markup():
     page = webui.PAGE.read_text()
-    assert 'id="view-setup"' in page and page.count('<section class="group" data-step="') == 5
+    assert 'id="view-setup"' in page and page.count('<section class="group" data-step="') == 6
     assert ("Skip email? Job Collector won't send you any updates. "
             "You'll only see new jobs when you open this page.") in page
     assert "Run setup again" in page

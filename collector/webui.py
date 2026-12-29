@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -16,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 from dotenv import dotenv_values
 
 from . import config, db, emailer, filters, folder, normalize, prescore, schedule, settings, update
+from .sources import companies
 
 log = logging.getLogger(__name__)
 ENV_PATH = config.ROOT / ".env"
@@ -89,6 +91,7 @@ def read_config() -> dict:
         out[k] = float(env[k]) if env.get(k) else d
     out["email_cutoff"] = s.email_cutoff
     out["profile"] = {a: ", ".join(getattr(s, a)) for a in LIST_FIELDS}
+    out["profile"]["target_companies"] = [asdict(c) for c in s.target_companies]
     out["profile"]["salary_floor"] = s.salary_floor
     out["profile"]["search_radius"] = s.search_radius
     out["default_radius"] = settings.DEFAULT_RADIUS_MILES
@@ -137,6 +140,14 @@ def validate(body: dict) -> tuple[dict, float | None]:
     return env, cutoff
 
 
+def _company_entry(c) -> str:
+    """One company from the page as it is written in the profile."""
+    values = [str(c.get(k) or "").strip() for k in ("name", "system", "board")] if isinstance(c, dict) else [""]
+    if not values[0] or re.search(r"[;|\r\n]", values[0]) or not settings.valid_board(*values[1:]):
+        raise ValueError(f"This company can't be saved: {values[0] or 'no name'}")
+    return " | ".join(values)
+
+
 def validate_profile(body: dict) -> dict:
     """Profile settings from the page -> {attr: value text}. Empty if the page sent none."""
     prof = body.get("profile")
@@ -155,6 +166,8 @@ def validate_profile(body: dict) -> dict:
                 raise ValueError(f"{a}: {', '.join(bad)} isn't one of {', '.join(CHOICES[a])}")
             items = [allowed[x.lower()] for x in items]
         out[a] = ", ".join(items)
+    if "target_companies" in prof:
+        out["target_companies"] = "; ".join(_company_entry(c) for c in prof["target_companies"])
     rad = prof.get("search_radius")
     out["search_radius"] = "" if rad in (None, "") else f"{_num(prof, 'search_radius', 1, 100, True)}"
     sal = prof.get("salary_floor")
@@ -208,6 +221,8 @@ def save_config(body: dict) -> str | None:
     merged = {**cur, **body, "profile": {**cur["profile"], **(body.get("profile") or {})}}
     env, cutoff = validate(merged)
     prof = validate_profile(merged)
+    unread = settings.parse(profile_text()).unread_companies  # hand-written entries the page can't show
+    prof["target_companies"] = "; ".join(filter(None, [prof["target_companies"], *unread]))
     update_env(ENV_PATH, env)
     _atomic_write(config.PROFILE_PATH, apply_profile(profile_text(), prof, cutoff))
     return apply_schedule(env) if "SCHEDULE_HOURS" in body else None
@@ -402,6 +417,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, run_status(conn))
             if u.path == "/api/schedule":
                 return self._send(200, schedule_state())
+            if u.path == "/api/companies":
+                return self._send(200, {"companies": companies.load(), "failing": sorted(companies.failing(conn))})
             if u.path == "/api/folder":
                 return self._send(200, folder.describe(q.get("path", "")))
             return self._send(404, {"error": "not found"})
@@ -424,6 +441,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"started": start_run()})
             if u.path == "/api/schedule":
                 return self._send(200, upgrade_schedule())
+            if u.path == "/api/companies/add":
+                return self._send(200, companies.add(str(body.get("link") or "")))
             if u.path == "/api/folder/choose":
                 return self._send(200, {"path": folder.choose_native()})
             if u.path == "/api/folder":

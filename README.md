@@ -1,6 +1,6 @@
 # JobCollector: Self-Hosted Job Search Automation for LinkedIn, Indeed and Glassdoor
 
-**Get the jobs that match you emailed every 2 hours, from LinkedIn, Indeed, Glassdoor, Randstad, Robert Half and company career pages. No login, no AI, no subscription.**
+**Get the jobs that match you emailed as they appear: companies you choose are checked every 15 minutes, and LinkedIn, Indeed, Glassdoor, Randstad and Robert Half every few hours. No login, no AI, no subscription.**
 
 [![tests](https://github.com/talhaimran/JobCollector/actions/workflows/tests.yml/badge.svg)](https://github.com/talhaimran/JobCollector/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/talhaimran/JobCollector)](https://github.com/talhaimran/JobCollector/releases/latest)
@@ -38,18 +38,19 @@
 
 Checking LinkedIn, Indeed, Glassdoor and a dozen company career pages every day takes time, and the built-in job alerts are noisy: they ignore your salary floor, mix in titles you don't want and send the same reposted job three times.
 
-JobCollector is a **self-hosted job scraper and job alert tool** written in Python. Every 2 hours it collects postings from the last 24 hours, removes duplicates across sites, applies your hard filters (title, location, remote / hybrid / on-site, salary, dealbreakers), gives each job a keyword match score and **emails you only the new jobs worth reading**. Everything is stored in a local SQLite database you own, so you can see why each job was rejected.
+JobCollector is a **self-hosted job scraper and job alert tool** written in Python. Every 15 minutes it checks the career pages of the companies you picked, and every 2 hours the job boards. It removes duplicates across sites, applies your hard filters (title, location, remote / hybrid / on-site, salary, dealbreakers), gives each job a keyword match score and **emails you only the new jobs worth reading**. Everything is stored in a local SQLite database you own, so you can see why each job was rejected.
 
 It never logs in to any site and uses no AI or paid API. It runs on your own Mac or Windows PC.
 
 ## Features
 
-- **Multi-source job aggregation:** LinkedIn (its own rate-limited client), Indeed and Glassdoor via [JobSpy](https://github.com/speedyapply/JobSpy), Randstad and Robert Half Canada, and the public **Greenhouse, Lever and Ashby** job board feeds of the companies you name.
+- **Multi-source job aggregation:** LinkedIn (its own rate-limited client), Indeed and Glassdoor via [JobSpy](https://github.com/speedyapply/JobSpy), Randstad and Robert Half Canada, and the public career pages of the companies you pick, on **Greenhouse, Lever, Ashby, Workday, Dayforce and Phenom**.
+- **Companies to watch:** tick employers from a list of 52, or add one by pasting a link to its careers page. New jobs there reach you in about 15 minutes.
 - **Cross-site de-duplication:** a company + title + city fingerprint catches the same job on two boards and reposts.
 - **Hard filters:** target and excluded titles, accepted cities, "remote in" countries, work model, employment type, CAD salary floor, excluded companies and dealbreaker phrases. Every rejected job keeps its `filter_reason`.
 - **Keyword pre-score (0–100):** must-have keyword matches plus title match, with weights you tune from a live preview.
 - **Email digest:** HTML + text email over Gmail SMTP with only new, passing, non-duplicate jobs above your cutoff.
-- **No-terminal setup:** double-click a launcher, then five setup screens in your browser (data folder, job, email, schedule, first check).
+- **No-terminal setup:** double-click a launcher, then six setup screens in your browser (data folder, job, companies, email, schedule, first check).
 - **Local web page:** *Jobs found* lists every saved job and why it was filtered out; *Settings* changes everything, with a live match-score preview. At `http://127.0.0.1:8765`, on your computer only.
 - **One data folder:** your settings, database and logs together, so you can back them up, sync them or move computers.
 - **Scheduler built in:** installs itself into macOS launchd or Windows Task Scheduler.
@@ -81,12 +82,13 @@ No terminal needed.
    It checks for Python 3.10 or newer (and opens the download page if it's missing), installs what it needs the first time (a few minutes, needs internet: the packages in `requirements.txt` come from [PyPI](https://pypi.org) through pip), then opens Job Collector in your browser. Keep the small window open while you use the page; scheduled checks keep running after you close it.
 
    If the window says *Job Collector can't save files in this folder*, move the whole folder somewhere you own (such as Documents). If it says *Port 8765 is used by another program*, close that program and double-click again.
-3. **Follow the five setup screens** that open the first time:
+3. **Follow the six setup screens** that open the first time:
    1. where your job data lives (a folder in Documents is suggested);
    2. the job titles you want, where, and remote / hybrid / on-site;
-   3. your Gmail details, with a Gmail [app password](https://myaccount.google.com/apppasswords) (not your normal password) and a *Send test email* button. You can skip email, but then Job Collector won't send you any updates: new jobs only show on the page;
-   4. how often to check (every 2 hours by default). This sets up the schedule on your computer;
-   5. **Find jobs now** runs the first check while you watch.
+   3. companies to watch, if you like (you can skip this);
+   4. your Gmail details, with a Gmail [app password](https://myaccount.google.com/apppasswords) (not your normal password) and a *Send test email* button. You can skip email, but then Job Collector won't send you any updates: new jobs only show on the page;
+   5. how often to check the job boards (every 2 hours by default). This sets up the schedule on your computer;
+   6. **Find jobs now** runs the first check while you watch.
 
    Everything can be changed later under **Settings** (and **Run setup again** is there too).
 
@@ -130,13 +132,13 @@ Start the page with `.venv/bin/python -m collector ui`: the first time it opens 
 - Email cutoff: 60
 ```
 
-Target companies are `Name | greenhouse|lever|ashby | board-slug`, separated by `;`. Only the `## Job Search Settings` section is read. A blank setting turns that filter off, and each email lists the filters that were off.
+Target companies are `Name | system | board`, separated by `;` (see [Companies to watch](#companies-to-watch)); the page's *Companies* tab writes this line for you. Only the `## Job Search Settings` section is read. A blank setting turns that filter off, and each email lists the filters that were off.
 
 Try it, then schedule it:
 
 ```bash
 .venv/bin/python -m collector run --dry-run          # everything except sending; prints the email
-.venv/bin/python -m collector schedule install       # run every 2 h from now on
+.venv/bin/python -m collector schedule install       # check what is due every 15 minutes from now on
 ```
 
 ## Usage
@@ -170,7 +172,8 @@ A run searches each location and "Remote in" country once per search title. Targ
 | `LINKEDIN_MIN_HOURS` | `4` | at most one LinkedIn sweep per this many hours |
 | `LINKEDIN_REQUEST_BUDGET` | `40` | at most this many LinkedIn requests per sweep |
 | `SCHEDULE_PLATFORM` | `mac` | `mac` or `windows`; the setup screens use the computer you're on, and *This computer* tab can change it |
-| `SCHEDULE_HOURS` | `2` | how often to run; also on the settings page |
+| `LINKEDIN_LIGHT` | `false` | trial: one small LinkedIn search every 30 minutes instead of a big sweep every 4 hours |
+| `SCHEDULE_HOURS` | `2` | how often to check the job boards; also on the settings page |
 | `SCORE_WEIGHT_KEYWORDS` | `0.7` | keyword share of the pre-score (title gets the rest) |
 | `KEYWORD_FULL_MARKS` | `10` | keyword matches that give 100 |
 | `TITLE_EXACT_SCORE`, `TITLE_CONTAINED_SCORE` | `100`, `70` | title scores; easiest to set from the settings page |
@@ -188,6 +191,27 @@ Search wide, accept narrowly. Jobs from inside the radius but outside your accep
 
 ## How it works
 
+### Timing
+
+The scheduled job wakes every 15 minutes and checks only what is due: companies you watch every time, the job boards every `SCHEDULE_HOURS`, LinkedIn by its own wait. If nothing is due it stops at once and leaves no run record. **Find jobs now** and `collector run` check everything, except that LinkedIn keeps its own wait. The computer must be on and awake; after sleep, the next check covers everything that is due.
+
+Updating from version 0.2 or older? Your schedule keeps its old timing until you click **Turn on 15-minute checks** in Settings (or run `collector schedule install`).
+
+### Companies to watch
+
+Pick them in **Settings → Companies**. The list ships in `collector/companies.json`; a company that isn't there can be added with a link to its careers page. In the profile each one is written like this:
+
+| System | Entry | How it is read |
+|---|---|---|
+| Greenhouse, Lever, Ashby | `Acme \| greenhouse \| acme` | the public list of open jobs. If it hasn't changed, the site answers with one line |
+| Workday | `Manulife \| workday \| manulife.wd3/MFCJH_Jobs` | the careers page's own search, newest first |
+| Dayforce | `OTIP \| dayforce \| ogc/CANDIDATEPORTAL` | the job board's own search |
+| Phenom | `OpenText \| phenom \| careers.opentext.com/us/en` | the search results page (from the list or by hand; not by link) |
+
+- Job pages are opened only for new jobs whose title fits.
+- A company's first check covers today and yesterday. After that, each check reaches back to the last one that worked, up to 3 days.
+- A company that fails three times in a row shows **Couldn't be read** in the list. The others carry on.
+
 ### LinkedIn
 
 LinkedIn rate-limits hard (429 "blocked" after a few dozen requests), so it has its own client with a request budget:
@@ -199,6 +223,8 @@ LinkedIn rate-limits hard (429 "blocked" after a few dozen requests), so it has 
 - **Every search gets at least its first page:** job pages and extra pages stop once the budget left only covers page 1 of each search still to come. Jobs left without a description are saved and fetched first next sweep (up to 3 tries). A search cut short goes first next sweep.
 - **The first 429 ends the sweep** with no retries. The next sweep comes after the usual 4 h; there's no growing back-off, since a blocked sweep costs only a request or two.
 - Searches use your Search locations and radius, like Indeed and Glassdoor.
+- **Remote not confirmed:** LinkedIn's signed-out remote filter also returns on-site jobs. When a job's own page hasn't been read, the email and the page say so instead of calling it remote.
+- **Light checks (`LINKEDIN_LIGHT=true`, a trial):** one search for all your titles at once every 30 minutes, taking turns between places, plus up to two job pages. A block doubles the wait, up to 4 hours; a clean check halves it.
 
 In the `runs` table, LinkedIn's count is new jobs only (known ones are dropped before parsing).
 
@@ -270,13 +296,14 @@ Note that Glassdoor returns no descriptions (JobSpy 1.4.1), so Glassdoor jobs sc
 
 The launcher (or `.venv/bin/python -m collector ui`) serves a page on `http://127.0.0.1:8765`. It listens only on your own computer and rejects requests from other sites. Close the launcher window (or press Ctrl+C) to stop it.
 
-- **Setup**: opens by itself the first time, when there's no profile yet. Five screens: the data folder, the job you want (titles, *Near*, *Within (miles)*, remote / hybrid / on-site), email (with *Send test email*; *Skip email* warns that you then get no updates), how often to check (this installs the schedule on this computer), and **Find jobs now**, which runs the first check and shows its progress and result. **Run setup again** on the Settings page reopens it with your current settings filled in.
+- **Setup**: opens by itself the first time, when there's no profile yet. Six screens: the data folder, the job you want (titles, *Near*, *Within (miles)*, remote / hybrid / on-site), companies to watch, email (with *Send test email*; *Skip email* warns that you then get no updates), how often to check (this installs the schedule on this computer), and **Find jobs now**, which runs the first check and shows its progress and result. **Run setup again** on the Settings page reopens it with your current settings filled in.
 
 - **Jobs found**: every saved job, filtered by date found or date posted (Today, Since yesterday, 7 days, 30 days, All, or a custom range). Click a rejection reason to list those jobs, and click *description* to read the text the keyword and dealbreaker checks saw. *Recent runs* lists per-source counts and errors.
 ![JobCollector settings page with a live preview of which jobs would be emailed](docs/settings.png)
 
-- **Settings**: five tabs, saved together with one **Save settings** button (a dot marks tabs with unsaved changes):
+- **Settings**: six tabs, saved together with one **Save settings** button (a dot marks tabs with unsaved changes):
   - *Search*: job titles to look for, titles to skip, search locations and radius.
+  - *Companies*: the employers whose careers pages are checked every 15 minutes. Search or open a group and tick them, or add one by link.
   - *Filters*: accepted cities, remote jobs allowed in, work model, employment type, salary floor, jobs and companies to skip.
   - *Match score*: keywords, weights, title scores and the lowest score to email.
   - *Email*: send from / send to, the Gmail address and app password, and *Send test email*. If email isn't set up, a note says Job Collector won't send updates.
@@ -306,13 +333,14 @@ The page uses plain names for the profile's settings:
 | Skip these companies | Excluded companies |
 | Keywords that raise the match score | Must-have keywords |
 | Lowest match score to email | Email cutoff |
+| Companies (tab) | Target companies |
 | Match score (tab) | the pre-score |
 
-No profile yet? The setup screens (or saving *Settings*) create `candidate-profile.md` with just a `## Job Search Settings` section. If the profile has no such section, one is added at the end. Target companies and base resume are still edited in the file.
+No profile yet? The setup screens (or saving *Settings*) create `candidate-profile.md` with just a `## Job Search Settings` section. If the profile has no such section, one is added at the end. Base resume is still edited in the file.
 
 ## Scheduling (macOS or Windows)
 
-The setup screens install the schedule for you, and saving *Settings → This computer* reinstalls it. From a terminal, set `SCHEDULE_PLATFORM` and `SCHEDULE_HOURS` in `.env`, then:
+The setup screens install the schedule for you. It wakes every 15 minutes and checks [what is due](#timing), so changing the hours in *Settings → This computer* needs no reinstall. From a terminal, set `SCHEDULE_PLATFORM` in `.env`, then:
 
 ```bash
 .venv/bin/python -m collector schedule install      # macOS: launchd, runs once now too
@@ -320,7 +348,7 @@ The setup screens install the schedule for you, and saving *Settings → This co
 .venv/bin/python -m collector schedule uninstall
 ```
 
-On Windows run the same with `.venv\Scripts\python`. That creates a Task Scheduler task called *JobCollector* that runs `windows\run-collector.cmd` every N hours. Installing again after changing the interval replaces the old schedule. If `SCHEDULE_PLATFORM` doesn't match the computer, the command refuses.
+On Windows run the same with `.venv\Scripts\python`. That creates a Task Scheduler task called *JobCollector* that runs `windows\run-collector.pyw` every 15 minutes without opening a window. Installing again replaces the old schedule. If `SCHEDULE_PLATFORM` doesn't match the computer, the command refuses.
 
 Watch the log, which is in your data folder: `tail -f "<data folder>/logs/collector.log"` (macOS) or `type "<data folder>\logs\collector.log"` (Windows). Errors from before logging starts go to `logs/collector.err.log` in the app folder.
 
@@ -356,7 +384,9 @@ collector/
   config.py        knobs: weights, delays, sites, results per query
   settings.py      Job Search Settings parser
   sources/         linkedin.py (own client, request budget), jobspy_src.py (Indeed, Glassdoor),
-                   randstad.py, roberthalf.py, feeds.py (Greenhouse/Lever/Ashby), shared HTTP retry
+                   randstad.py, roberthalf.py; companies.py (companies to watch) with feeds.py
+                   (Greenhouse/Lever/Ashby), workday.py, dayforce.py, phenom.py
+  companies.json   the list of companies on the page
   normalize.py     one job shape, work-model detection, phrase matching
   dedupe.py        fingerprints
   filters.py       hard filters
@@ -372,7 +402,7 @@ collector/
 Launch JobCollector Mac.command, Launch JobCollector Windows.bat
                    double-click launchers
 launchd/           macOS plist template
-windows/           run-collector.cmd for Task Scheduler
+windows/           run-collector.pyw for Task Scheduler (run-collector.cmd: schedules from 0.2 and older)
 tests/             pytest suite with offline fixtures
 ```
 
