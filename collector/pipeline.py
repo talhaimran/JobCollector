@@ -164,15 +164,20 @@ def recheck(conn, s, now, was: str | None) -> list[dict]:
 def run(dry_run=False, s=None, conn=None, fetch_jobspy=jobspy_src.fetch, fetch_company=companies.check,
         send=emailer.send, out=print, fetch_linkedin=None, boards=None, only_due=False, now=None,
         fetch_missing=companies.missing_descriptions) -> dict | None:
-    """only_due: the scheduled 15-minute check. Watched companies are always due, the job boards every SCHEDULE_HOURS, and
-    LinkedIn keeps its own wait either way. Returns None, leaving no run record, when nothing is due."""
+    """only_due: the scheduled 15-minute check. Watched companies are always due (or, with AUTO_CHECKS=boards, only together
+    with the job boards), the boards every SCHEDULE_HOURS, and LinkedIn keeps its own wait either way. Returns None, leaving
+    no run record, when nothing is due."""
+    if only_due and config.AUTO_CHECKS == "off":
+        return None  # the job couldn't be removed when checks were turned off
     now = now or datetime.now(timezone.utc)
     fetch_linkedin = fetch_linkedin or linkedin.sweep
     boards = {"randstad": randstad.fetch, "roberthalf": roberthalf.fetch} if boards is None else boards
     s = s or settings_mod.load(config.PROFILE_PATH)
     conn = conn or db.connect(config.DB_PATH)
-    quick = only_due and not (s.target_titles and is_due(db.kv_get(conn, "boards_checked"), config.SCHEDULE_HOURS * 60, now))
-    watched = [c for c in s.target_companies if not (only_due and companies.waiting(conn, c, now))]
+    together = config.AUTO_CHECKS == "boards"
+    quick = only_due and not ((s.target_titles or together and s.target_companies)
+                              and is_due(db.kv_get(conn, "boards_checked"), config.SCHEDULE_HOURS * 60, now))
+    watched = [] if quick and together else [c for c in s.target_companies if not (only_due and companies.waiting(conn, c, now))]
     was = db.kv_get(conn, "matching")
     changed = was != _matching(s)
     if quick and not watched and not changed and not db.outbox(conn) and not (s.target_titles and linkedin.due(conn, now)[0]):

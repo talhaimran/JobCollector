@@ -293,9 +293,12 @@ dialog h2 { font-size: 17px; }
 
     <section class="group" data-step="5" hidden>
       <h1 tabindex="-1">How often should it check?</h1>
+      <div class="field"><label for="su-auto">Automatic checks</label>
+        <select id="su-auto" aria-describedby="su-auto-hint"><option value="15min">On: companies every 15 minutes</option><option value="boards">On: companies with the job boards</option><option value="off">Off</option></select>
+        <span class="hint" id="su-auto-hint"></span></div>
       <div class="field"><label for="su-hours">Check the job boards every</label>
         <select id="su-hours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option><option value="4">4 hours</option><option value="6">6 hours</option><option value="12">12 hours</option></select>
-        <span class="hint">Checks run while this computer is on and awake, even when this page is closed. Companies you picked are checked every 15 minutes, LinkedIn at most every 4 hours.</span></div>
+        <span class="hint">Automatic checks run while this computer is on and awake, even when this page is closed. LinkedIn is searched at most every 4 hours.</span></div>
       <span class="status" id="su-sched-status" role="status"></span>
     </section>
 
@@ -352,7 +355,8 @@ dialog h2 { font-size: 17px; }
 
       <section class="group" role="tabpanel" id="tab-companies" aria-labelledby="t-companies" hidden>
         <div id="companies-box" style="display:grid;gap:12px">
-          <p class="hint">Checked every 15 minutes, straight from each company's own careers page. Only jobs that match your settings are emailed.</p>
+          <p class="hint"><span id="co-when"></span> Jobs come straight from each company's own careers page, and only those that match your settings are emailed. <button type="button" class="linklike" id="co-auto">Change when</button></p>
+          <p class="hint sched-note" hidden></p>
           <div class="banner sched-old" hidden><span class="sched-old-text"></span><button type="button" class="btn sched-new">Turn on 15-minute checks</button><span class="status sched-msg" role="status"></span></div>
           <input type="search" id="co-search" data-local aria-label="Search companies" placeholder="Search companies" autocomplete="off">
           <div class="co-bar"><span id="co-count" role="status">0 selected</span><button type="button" class="linklike" id="co-clear" hidden>Clear</button>
@@ -456,14 +460,17 @@ dialog h2 { font-size: 17px; }
             <span class="status" id="update-msg" role="status" aria-live="polite"></span></div>
         </fieldset>
         <h3 class="sub-h">Schedule</h3>
-        <p class="hint">Companies you watch are checked every 15 minutes. LinkedIn is searched at most every 4 hours, whatever this says, because it blocks frequent searches.</p>
+        <div class="field"><label for="auto">Automatic checks</label>
+          <select id="auto" aria-describedby="auto-hint"><option value="15min">On: companies every 15 minutes</option><option value="boards">On: companies with the job boards</option><option value="off">Off</option></select>
+          <span class="hint" id="auto-hint"></span></div>
+        <p class="hint sched-note" hidden></p>
         <div class="banner sched-old" hidden><span class="sched-old-text"></span><button type="button" class="btn sched-new">Turn on 15-minute checks</button><span class="status sched-msg" role="status"></span></div>
         <div class="row2">
           <div class="field"><label for="platform">Computer</label>
             <select id="platform"><option value="mac">macOS (launchd)</option><option value="windows">Windows (Task Scheduler)</option></select></div>
           <div class="field"><label for="hours">Check job boards every (hours)</label><input type="number" id="hours" min="1" max="23" step="1"></div>
         </div>
-        <span class="hint">Checks run while this computer is on and awake. For another computer, run <code id="sched-cmd"></code> there.</span>
+        <span class="hint">LinkedIn is searched at most every 4 hours, whatever this says, because it blocks frequent searches. Automatic checks run while this computer is on and awake. For another computer, run <code id="sched-cmd"></code> there. To check right now, use <a href="#setup/6">Find jobs now</a>.</span>
       </section>
 
       <div class="actions">
@@ -674,7 +681,7 @@ const form = () => ({
   TITLE_EXACT_SCORE: $("exact").value, TITLE_CONTAINED_SCORE: $("contained").value,
   email_cutoff: $("cutoff").value, EMAIL_FROM: $("from-addr").value, EMAIL_TO: $("to-addr").value,
   SMTP_USER: $("smtp-user").value, SMTP_APP_PASSWORD: $("pw").value, SEND_WHEN_EMPTY: $("send-empty").checked,
-  SEND_PARTIAL_SCORES: $("send-partial").checked, SCHEDULE_PLATFORM: $("platform").value, SCHEDULE_HOURS: $("hours").value,
+  SEND_PARTIAL_SCORES: $("send-partial").checked, SCHEDULE_PLATFORM: $("platform").value, SCHEDULE_HOURS: $("hours").value, AUTO_CHECKS: $("auto").value,
   profile: profileForm(),
 });
 const TEXT_FIELDS = ["target_titles", "exclude_titles", "search_locations", "locations", "remote_in", "must_have", "dealbreakers", "excluded_companies"];
@@ -697,7 +704,7 @@ async function loadSettings() {
   $("exact").value = CFG.TITLE_EXACT_SCORE; $("contained").value = CFG.TITLE_CONTAINED_SCORE;
   $("cutoff").value = CFG.email_cutoff ?? ""; $("from-addr").value = CFG.EMAIL_FROM; $("to-addr").value = CFG.EMAIL_TO;
   $("smtp-user").value = CFG.SMTP_USER; $("send-empty").checked = CFG.SEND_WHEN_EMPTY;
-  $("send-partial").checked = CFG.SEND_PARTIAL_SCORES; $("platform").value = CFG.SCHEDULE_PLATFORM; $("hours").value = CFG.SCHEDULE_HOURS; schedCmd(); $("pw").value = "";
+  $("send-partial").checked = CFG.SEND_PARTIAL_SCORES; $("platform").value = CFG.SCHEDULE_PLATFORM; $("hours").value = CFG.SCHEDULE_HOURS; $("auto").value = CFG.AUTO_CHECKS; autoHints(); schedCmd(); $("pw").value = "";
   $("pw").placeholder = CFG.has_password ? "•••••••••••••••• (saved)" : "not set";
   $("pw-hint").textContent = CFG.has_password ? "A password is saved. Leave blank to keep it." : "No password saved yet. Email won't send until you add one.";
   $("profile-path").textContent = CFG.profile_path;
@@ -748,8 +755,21 @@ function renderPv() {
 }
 let PV = [];
 function schedCmd() {
-  $("sched-cmd").textContent = ($("platform").value === "windows" ? ".venv\\Scripts\\python" : ".venv/bin/python") + " -m collector schedule install";
+  $("sched-cmd").textContent = ($("platform").value === "windows" ? ".venv\\Scripts\\python" : ".venv/bin/python") + ` -m collector schedule ${$("auto").value === "off" ? "uninstall" : "install"}`;
 }
+function autoText(choice, hours) {
+  const every = Number(hours) === 1 ? "every hour" : `every ${Number(hours)} hours`;
+  return choice === "off" ? "Automatic checks are off: nothing is checked or emailed until you start a check yourself."
+    : choice === "boards" ? `Companies you watch are checked together with the job boards, ${every}.`
+    : `Companies you watch are checked every 15 minutes, the job boards ${every}.`;
+}
+function autoHints() {
+  $("auto-hint").textContent = autoText($("auto").value, $("hours").value);
+  $("su-auto-hint").textContent = autoText($("su-auto").value, $("su-hours").value);
+  $("co-when").textContent = autoText(CFG.AUTO_CHECKS, CFG.SCHEDULE_HOURS);  // what is saved, not what is picked
+}
+["auto", "hours"].forEach(id => $(id).addEventListener("input", () => { autoHints(); schedCmd(); }));
+$("co-auto").addEventListener("click", () => { goTab("schedule"); $("auto").focus(); });
 ["w", "full", "exact", "contained", "cutoff"].forEach(id => $(id).addEventListener("input", () => { updateFormula(); schedulePreview(); }));
 $("send-partial").addEventListener("input", schedulePreview);
 function radiusHint() {
@@ -871,7 +891,15 @@ $("co-link").addEventListener("keydown", e => { if (e.key === "Enter") { e.preve
 /* ---------- a schedule from before the 15-minute checks ---------- */
 async function loadSchedule() {
   let s; try { s = await api("/api/schedule"); } catch (e) { return; }
-  document.querySelectorAll(".sched-old").forEach(b => b.hidden = !s.old || VIEW === "setup");  // setup installs the new one itself
+  const off = CFG.AUTO_CHECKS === "off", here = CFG.SCHEDULE_PLATFORM === CFG.this_platform;
+  const save = here ? "Save settings" : "Set Computer to this one and save";
+  const note = off && s.old ? `This computer still has an older schedule, which keeps checking every ${s.minutes / 60} hours. ${save} again to remove it.`
+    : off && s.minutes ? `The scheduled job is still on this computer, but it checks nothing while this is off. ${save} again to remove it.`
+    : !off && !s.minutes ? `Nothing runs by itself on this computer yet: its schedule isn't installed. ${save} to install it.` : "";
+  document.querySelectorAll(".sched-note").forEach(p => { p.textContent = note; p.hidden = !note || VIEW === "setup"; });
+  $("co-auto").hidden = VIEW === "setup";
+  document.querySelectorAll(".sched-old").forEach(b => b.hidden = !s.old || off || VIEW === "setup");  // setup installs the new one itself
+  document.querySelectorAll(".sched-new").forEach(b => b.textContent = CFG.AUTO_CHECKS === "boards" ? "Replace it" : "Turn on 15-minute checks");
   document.querySelectorAll(".sched-old-text").forEach(x => x.textContent = `This computer still has the older schedule, which checks everything every ${s.minutes / 60} hours.`);
 }
 document.querySelectorAll(".sched-new").forEach(b => b.addEventListener("click", async () => {
@@ -955,6 +983,7 @@ function fillSetup() {  // also after a folder switch: the new folder may hold a
   $("su-pw").placeholder = CFG.has_password ? "saved (leave blank to keep it)" : "";
   $("su-hours").value = String(CFG.SCHEDULE_HOURS || 2);
   if (!$("su-hours").value) $("su-hours").value = "2";
+  $("su-auto").value = CFG.AUTO_CHECKS; autoHints();
   $("su-suggest").textContent = `Use ${CFG.suggested_folder.split(/[\\/]/).slice(-2).join("/")}`;
 }
 function showStep(n) {
@@ -977,6 +1006,7 @@ async function saving(fn) {
   try { return await fn(); } finally { $("su-next").disabled = false; if ($("su-next").textContent === "Saving…") $("su-next").textContent = label; }
 }
 let SCHED_SEEN = false;
+["su-auto", "su-hours"].forEach(id => $(id).addEventListener("input", () => { SCHED_SEEN = false; nextLabel(); autoHints(); }));  // a new choice is saved again
 $("su-next").addEventListener("click", async () => {
   $("su-error").textContent = "";
   try {
@@ -985,13 +1015,14 @@ $("su-next").addEventListener("click", async () => {
     if (STEP === 3) await saving(async () => { CFG = await api("/api/config", {profile: {target_companies: [...PICKS.values()]}}); });
     if (STEP === 4) { const ok = await saveEmail(true); if (ok === "skip") return $("su-skip-dialog").showModal(); if (!ok) return; }
     if (STEP === 5 && !SCHED_SEEN) {
-      const r = await saving(() => api("/api/config", {SCHEDULE_PLATFORM: CFG.this_platform, SCHEDULE_HOURS: Number($("su-hours").value), SCHEDULE_UPGRADE: true}));
+      const r = await saving(() => api("/api/config", {SCHEDULE_PLATFORM: CFG.this_platform, SCHEDULE_HOURS: Number($("su-hours").value), AUTO_CHECKS: $("su-auto").value, SCHEDULE_UPGRADE: true}));
       CFG = r;
       const msg = r.schedule_message || "";
       if (/^(Settings saved, but|Schedule saved for)/.test(msg)) {  // not applied: say so before moving on
-        $("su-sched-status").textContent = msg + " Checks won't run by themselves until this is fixed.";
+        const off = CFG.AUTO_CHECKS === "off";
+        $("su-sched-status").textContent = msg + (off ? "" : " Checks may not run as you chose until this is fixed.");
         $("su-sched-status").className = "status bad";
-        $("su-next").textContent = "Continue without a schedule"; SCHED_SEEN = true;
+        $("su-next").textContent = off ? "Continue" : "Continue without a schedule"; SCHED_SEEN = true;
         return;
       }
       $("su-sched-status").textContent = msg; $("su-sched-status").className = "status ok";
@@ -1070,7 +1101,7 @@ $("su-run").addEventListener("click", async () => {
     $("su-run").textContent = "Find jobs again"; $("su-run").disabled = false;
     const r = st.run;
     if (!r) {
-      $("su-result").textContent = st.quick ? "A quick check of your companies was running, so this one didn't start. Click the button again." : `The check stopped before finishing. Details are in logs/collector.log in ${CFG.job_folder}.`;
+      $("su-result").textContent = st.quick ? "A quick check was running, so this one didn't start. Click the button again." : `The check stopped before finishing. Details are in logs/collector.log in ${CFG.job_folder}.`;
       return;
     }
     $("su-result").textContent = `Done: ${r.new_jobs ?? 0} new jobs found, ${r.passed_filters ?? 0} match your settings` +

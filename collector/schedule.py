@@ -1,5 +1,6 @@
 """Install the scheduled job: launchd on macOS, Task Scheduler on Windows. It wakes every TICK_MINUTES and runs
 `collector run --due`, which checks only what is due (versions up to 0.2 ran everything every N hours instead).
+What is due, and whether the job is installed at all, is the user's choice: AUTO_CHECKS.
 `python -m collector schedule install | uninstall | status`. The platform comes from SCHEDULE_PLATFORM."""
 import os
 import re
@@ -43,7 +44,7 @@ def installed_minutes() -> int | None:
     return int(m[1]) // 60 if m else None
 
 
-def _check_platform(want=None):
+def check_platform(want=None):
     want, have = want or config.SCHEDULE_PLATFORM, this_platform()
     if want != have:
         raise SystemExit(f"SCHEDULE_PLATFORM is '{want}' but this computer is '{have}'. "
@@ -53,25 +54,25 @@ def _check_platform(want=None):
 def install(platform=None) -> str:
     """Install or replace the scheduled job (same name, so never a second one)."""
     platform = platform or config.SCHEDULE_PLATFORM
-    _check_platform(platform)
+    check_platform(platform)
     (config.ROOT / "logs").mkdir(exist_ok=True)
     if platform == "windows":
         subprocess.run(windows_create(config.ROOT), check=True, capture_output=True)
-        return f"Scheduled checks are on: this computer looks for what is due every {config.TICK_MINUTES} minutes."
+        return "Automatic checks are on."
     path = plist_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(mac_plist(config.ROOT))
     domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"], capture_output=True)  # fine if not loaded
     subprocess.run(["launchctl", "bootstrap", domain, str(path)], check=True, capture_output=True)
-    return (f"Scheduled checks are on: this computer looks for what is due every {config.TICK_MINUTES} minutes. "
-            "A check started now.")
+    return "Automatic checks are on. If one is due, it started now."
 
 
 def uninstall() -> str:
-    _check_platform()
+    check_platform()
     if config.SCHEDULE_PLATFORM == "windows":
-        subprocess.run(["schtasks", "/Delete", "/F", "/TN", TASK], check=True)
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", TASK], check=installed_minutes() is not None,
+                       capture_output=True, text=True)  # no task: nothing to remove
         return f"Removed Task Scheduler task '{TASK}'."
     subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
     plist_path().unlink(missing_ok=True)
@@ -79,7 +80,7 @@ def uninstall() -> str:
 
 
 def status() -> str:
-    _check_platform()
+    check_platform()
     if config.SCHEDULE_PLATFORM == "windows":
         r = subprocess.run(["schtasks", "/Query", "/TN", TASK, "/V", "/FO", "LIST"], capture_output=True, text=True)
     else:

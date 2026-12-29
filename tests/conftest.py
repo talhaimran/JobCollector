@@ -20,6 +20,7 @@ def default_scoring(monkeypatch):
         monkeypatch.setattr(config, k, d[k])
     monkeypatch.setattr(config, "SEND_PARTIAL_SCORES", False)  # also off by default, whatever .env says
     monkeypatch.setattr(config, "SEND_WHEN_EMPTY", False)
+    monkeypatch.setattr(config, "AUTO_CHECKS", "15min")
 
 
 @pytest.fixture(autouse=True)

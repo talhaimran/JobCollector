@@ -49,6 +49,21 @@ def cmd_run(args):
         pipeline.run(dry_run=args.dry_run, only_due=args.due)
 
 
+def cmd_schedule(args):
+    from . import schedule, webui
+    if args.action == "status":
+        print(f"Automatic checks: {config.AUTO_CHOICES[config.AUTO_CHECKS]} (AUTO_CHECKS={config.AUTO_CHECKS})")
+        return print(schedule.status())
+    schedule.check_platform()  # before the setting is touched
+    # saved first: installing starts a check at once, and that reads the setting
+    if args.action == "uninstall":
+        webui.update_env(webui.ENV_PATH, {"AUTO_CHECKS": "off"})
+        return print(schedule.uninstall())
+    if config.AUTO_CHECKS == "off":
+        webui.update_env(webui.ENV_PATH, {"AUTO_CHECKS": "15min"})
+    print(schedule.install())
+
+
 def cmd_report(_):
     conn = db.connect(config.DB_PATH)
     print(f"{'run':>4}  {'started (UTC)':<20} {'mins':>5} {'new':>5} {'pass':>5} {'mail':>5} {'err':>4}  found by source")
@@ -88,9 +103,9 @@ def main(argv=None):
     r.set_defaults(func=cmd_run)
     sub.add_parser("settings", help="print the parsed Job Search Settings").set_defaults(func=cmd_settings)
     sub.add_parser("report", help="last 10 runs and source speed").set_defaults(func=cmd_report)
-    sc = sub.add_parser("schedule", help="install/remove the scheduled checks (launchd or Task Scheduler)")
+    sc = sub.add_parser("schedule", help="turn automatic checks on or off (launchd or Task Scheduler)")
     sc.add_argument("action", choices=["install", "uninstall", "status"])
-    sc.set_defaults(func=lambda a: print(getattr(__import__("collector.schedule", fromlist=["x"]), a.action)()))
+    sc.set_defaults(func=cmd_schedule)
     u = sub.add_parser("ui", help="local audit + settings page on 127.0.0.1")
     u.add_argument("--port", type=int, default=8765)
     u.add_argument("--no-browser", action="store_true")
