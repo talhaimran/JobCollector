@@ -1,6 +1,6 @@
 # Signed-in LinkedIn, running headless — design
 
-Status: draft, waiting for approval. The trial (step 1) may change the details of "Reading jobs".
+Status: on hold. Fast alerts come first (2026-12-29-fast-alerts-design.md); the risk to a real account wasn't worth it.
 
 ## Why
 

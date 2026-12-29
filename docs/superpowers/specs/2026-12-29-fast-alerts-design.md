@@ -1,0 +1,94 @@
+# Fast alerts and companies to watch — design
+
+Status: draft, waiting for approval.
+
+## Why
+
+A job is only useful if the person can apply early. LinkedIn's alert emails arrive when a job already has hundreds of
+applicants. Job Collector emails a match within a minute or two of finding it, but looks too rarely: every 2 hours, and every
+4 for LinkedIn, which blocked 103 of 104 sweeps from 7 to 29 December 2026. Company career pages, often the first place a job
+appears, are supported but nobody can set them up from the page, and none are set up.
+
+## Goals
+
+- An email about 15 minutes after a matching job appears on a watched company's career page.
+- LinkedIn searched about hourly, signed out, if it tolerates that.
+- Anyone can tick the companies they want from the settings page.
+
+## Non-goals
+
+- Signing in to LinkedIn (on hold), letting an AI run the app (later), phone notifications.
+- Workday and other career systems. That is the next piece of work, because banks and many large employers use them.
+
+## Anti-goals
+
+- Hammering a site to be fast. Blocks make checks slower, never more frequent.
+- Emailing a job as remote when that isn't confirmed.
+
+## Approaches
+
+1. **One 15-minute tick; each source has its own interval (picked).** One scheduled job, as now, that checks only what is due.
+2. **A second scheduled job for fast sources.** Two jobs to install, remove and keep from colliding on the run lock.
+3. **A program that is always running.** Fastest, but must be kept alive and restarted on two systems.
+
+## Design
+
+### Timing
+
+- The scheduled job wakes every 15 minutes. Nothing due: it exits without a run record.
+- Watched companies: every 15 minutes. LinkedIn: every 30. Everything else: the "How often" setting, as today (2 hours).
+- "Run now" still checks everything, except that LinkedIn keeps its own wait.
+- The computer must be on and awake. After sleep, the next tick checks everything that is due.
+- People updating from an older version keep the old timing until the schedule is reinstalled; the page offers one button.
+
+### Companies to watch (settings page, and a setup step that can be skipped)
+
+    Companies to watch                      [ Search companies      ]
+    Checked every 15 minutes. You still only get jobs that match your settings.
+    [x] Appspace        [x] Bankjoy        [ ] Affirm
+    [x] Dropbox         [x] Masabi         [ ] Stripe
+    12 selected                       [Select suggested]  [Clear]
+    Not listed? Paste a link to its careers page: [               ] [Add]
+
+- The list ships in `collector/companies.json` (name, system, board) and grows with releases. Every entry is checked against
+  the live feed before it goes in.
+- Ticks are saved in the profile's existing `Target companies` line, so hand-edited entries keep working and show as ticked.
+- Adding by link accepts Greenhouse, Lever and Ashby addresses, checks the feed works, and otherwise says that the company's
+  system isn't supported yet.
+- A company whose feed fails three times in a row shows "Couldn't be read" beside it. The others carry on.
+- Nothing is ticked by default.
+
+### Company feeds
+
+Ask for the short job list first, and get descriptions only for new jobs whose title fits. Send the feed's version tag (ETag)
+where supported, so an unchanged list costs almost nothing.
+
+### LinkedIn
+
+- One search per check, newest first, combining the titles ("Project Manager" OR "Scrum Master"). With two places to search,
+  each is covered about once an hour. More places take longer.
+- Up to two job pages per check, only for new jobs that pass the other filters.
+- After a block, the wait doubles: 30 minutes, 1 hour, 2, then 4. A clean check halves it.
+- This is a two-day trial on one computer before release, compared with the December numbers. If it finds no more than
+  today's 4-hour sweeps, the old timing stays.
+
+### Unconfirmed remote jobs
+
+83 of the 95 LinkedIn jobs that passed the filters in that period had no description, so "remote" rested only on LinkedIn's
+unreliable filter. Such jobs are still sent quickly but say "Remote not confirmed", in the email and on the page.
+
+### Tests
+
+Which sources are due, doubling and halving the LinkedIn wait, saving and loading ticks, adding by link, one failing company,
+and the unconfirmed label. No test uses the network. Schedule changes are checked by hand on a Mac; the Windows command is
+unit-tested and needs one check on a real Windows machine.
+
+## Starting list (all read successfully on 2026-12-29)
+
+Suggested, had a project, program or delivery manager job in Canada that day: Appspace, Bankjoy, Benevity, Cohere, Dropbox,
+Faire, GitLab, Kepler, Konrad, Lightspeed, Magnet Forensics, Masabi, Okta, StackAdapt, Stripe.
+
+Also readable, with jobs in Canada: 1Password, Achievers, Affirm, Auvik, Coinbase, D2L, Float, Geotab, Hootsuite, Instacart,
+Jobber, League, Miovision, Neo Financial, PointClickCare, Samsara, Tailscale, Thinkific, Trulioo, Waabi, Wealthsimple.
+
+Readable but with no Canadian jobs that day, so left out: KOHO, Mistplay, Super.com.
