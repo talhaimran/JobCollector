@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   filter_passed INTEGER, filter_reason TEXT,
   prescore_total REAL, prescore_keywords REAL, prescore_title REAL, matched_keywords TEXT,
   score_partial INTEGER DEFAULT 0, description_tries INTEGER DEFAULT 0,
-  emailed_at TEXT, status TEXT DEFAULT 'New', run_id INTEGER REFERENCES runs(id)
+  emailed_at TEXT, send_pending INTEGER DEFAULT 0, status TEXT DEFAULT 'New', run_id INTEGER REFERENCES runs(id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_source_id ON jobs(source, source_job_id);
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_url ON jobs(url);
@@ -24,19 +24,21 @@ CREATE INDEX IF NOT EXISTS jobs_fingerprint ON jobs(fingerprint);
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT,
   jobs_found TEXT, new_jobs INTEGER, passed_filters INTEGER, emailed INTEGER,
-  errors TEXT, filters_off TEXT
+  errors TEXT, filters_off TEXT, quick INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS linkedin_queries (key TEXT PRIMARY KEY, last_success TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 """
 # columns added after the first release: (table, column, definition)
-MIGRATIONS = [("jobs", "score_partial", "INTEGER DEFAULT 0"), ("jobs", "description_tries", "INTEGER DEFAULT 0")]
+MIGRATIONS = [("jobs", "score_partial", "INTEGER DEFAULT 0"), ("jobs", "description_tries", "INTEGER DEFAULT 0"),
+              ("jobs", "send_pending", "INTEGER DEFAULT 0"),  # 1 from being saved as a match until its email has gone out
+              ("runs", "quick", "INTEGER DEFAULT 0")]  # quick: a 15-minute check that skipped the job boards
 
 JOB_COLS = ["source", "source_job_id", "url", "title", "company", "location", "work_model",
             "employment_type", "salary_min", "salary_max", "salary_currency", "salary_interval",
             "posted_at", "found_at", "description", "fingerprint", "duplicate_of", "filter_passed",
             "filter_reason", "prescore_total", "prescore_keywords", "prescore_title",
-            "matched_keywords", "score_partial", "run_id"]
+            "matched_keywords", "score_partial", "send_pending", "run_id"]
 
 
 def connect(path) -> sqlite3.Connection:
@@ -69,9 +71,9 @@ def run_lock(path):
         yield True
 
 
-def start_run(conn, started_at, filters_off) -> int:
-    cur = conn.execute("INSERT INTO runs(started_at, filters_off) VALUES (?, ?)",
-                       (started_at, json.dumps(filters_off)))
+def start_run(conn, started_at, filters_off, quick=False) -> int:
+    cur = conn.execute("INSERT INTO runs(started_at, filters_off, quick) VALUES (?, ?, ?)",
+                       (started_at, json.dumps(filters_off), int(quick)))
     conn.commit()
     return cur.lastrowid
 
@@ -95,6 +97,19 @@ def fingerprint_owner(conn, fp) -> int | None:
     return row["id"] if row else None
 
 
+def emailed_elsewhere(conn, fp, source, days) -> int | None:
+    """Another site's copy that was emailed recently, or is waiting to be."""
+    row = conn.execute("SELECT id FROM jobs WHERE fingerprint = ? AND source != ? AND duplicate_of IS NULL "
+                       "AND (send_pending OR datetime(emailed_at) >= datetime('now', ?)) LIMIT 1", (fp, source, f"-{days} days")).fetchone()
+    return row["id"] if row else None
+
+
+def supersede(conn, fp, source, job_id):
+    """Other sites' copies that were never emailed become duplicates of this job, so they can't be sent later."""
+    conn.execute("UPDATE jobs SET duplicate_of = ? WHERE fingerprint = ? AND source != ? AND emailed_at IS NULL "
+                 "AND NOT COALESCE(send_pending, 0) AND duplicate_of IS NULL AND id != ?", (job_id, fp, source, job_id))
+
+
 def insert_job(conn, job: dict) -> int:
     vals = [json.dumps(job[c]) if c == "matched_keywords" and job.get(c) is not None else job.get(c)
             for c in JOB_COLS]
@@ -108,8 +123,15 @@ def update_job(conn, job_id, fields: dict):
     conn.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*fields.values(), job_id))
 
 
+def outbox(conn) -> list[dict]:
+    """Matches whose email hasn't gone out, best first."""
+    rows = [dict(r) for r in conn.execute("SELECT * FROM jobs WHERE send_pending ORDER BY prescore_total DESC, id")]
+    return [{**r, "matched_keywords": json.loads(r["matched_keywords"] or "[]")} for r in rows]
+
+
 def mark_emailed(conn, ids, ts):
-    conn.executemany("UPDATE jobs SET emailed_at = ? WHERE id = ?", [(ts, i) for i in ids])
+    """ts None: not sent, and not to be tried again."""
+    conn.executemany("UPDATE jobs SET emailed_at = COALESCE(?, emailed_at), send_pending = 0 WHERE id = ?", [(ts, i) for i in ids])
     conn.commit()
 
 

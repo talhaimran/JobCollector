@@ -53,6 +53,10 @@ MAX_SITE_ERRORS = 3          # consecutive errors before a site is skipped for t
 # --- LinkedIn (own client, see sources/linkedin.py) -------------------------
 LINKEDIN_MIN_HOURS = float(os.getenv("LINKEDIN_MIN_HOURS", "4"))       # at most one sweep this often
 LINKEDIN_REQUEST_BUDGET = int(os.getenv("LINKEDIN_REQUEST_BUDGET", "40"))  # search pages + job pages per sweep
+# Trial: small checks far more often instead of one big sweep. See light checks in sources/linkedin.py
+LINKEDIN_LIGHT = os.getenv("LINKEDIN_LIGHT", "false").lower() == "true"
+LINKEDIN_LIGHT_WAIT = (30, 240)  # minutes between checks: the usual, and the longest after blocks
+LINKEDIN_LIGHT_BUDGET = 3        # one search page + two job pages
 LINKEDIN_MAX_PAGES = 5           # 10 jobs per page
 LINKEDIN_DELAY_SECONDS = (5, 12)
 LINKEDIN_DESCRIPTION_TRIES = 3   # give up on a job page after this many failed sweeps
@@ -62,8 +66,12 @@ RANDSTAD_MAX_PAGES = 5           # 30 jobs per page; results come by relevance, 
 RANDSTAD_DELAY_SECONDS = (3, 8)
 ROBERTHALF_MAX_PAGES = 4         # 25 jobs per page, newest first
 
-# --- Company feeds --------------------------------------------------------
-FEED_MAX_AGE_HOURS = 24
+# --- Companies to watch --------------------------------------------------------
+FEED_MAX_AGE_HOURS = 24          # a company's first check, and every check while the computer stays on
+FEED_GAP_HOURS = 72              # reach back this far when it was off or asleep longer than that
+COMPANY_MAX_PAGES = 20           # Workday, Dayforce, Phenom: reading stops at the first page with nothing new
+SECOND_CHANCE_HOURS = 72         # retry job pages, and re-check saved jobs after a filter change, for jobs found this recently
+COMPANY_DELAY_SECONDS = (0.5, 1.5)
 HTTP_TIMEOUT = 30
 
 # --- Email ----------------------------------------------------------------
@@ -78,4 +86,5 @@ SEND_PARTIAL_SCORES = os.getenv("SEND_PARTIAL_SCORES", "false").lower() == "true
 
 # --- Schedule: `python -m collector schedule install` --------------------
 SCHEDULE_PLATFORM = os.getenv("SCHEDULE_PLATFORM") or ("windows" if sys.platform == "win32" else "mac")
-SCHEDULE_HOURS = float(os.getenv("SCHEDULE_HOURS", "2"))
+SCHEDULE_HOURS = float(os.getenv("SCHEDULE_HOURS", "2"))  # the job boards; see TICK_MINUTES
+TICK_MINUTES = 15  # the scheduled job wakes this often and checks only what is due (watched companies: every time)

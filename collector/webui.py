@@ -9,13 +9,15 @@ import subprocess
 import sys
 import tempfile
 import threading
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from dotenv import dotenv_values
 
-from . import config, db, emailer, filters, folder, prescore, schedule, settings, update
+from . import config, db, emailer, filters, folder, normalize, prescore, schedule, settings, update
+from .sources import companies
 
 log = logging.getLogger(__name__)
 ENV_PATH = config.ROOT / ".env"
@@ -38,7 +40,7 @@ CHOICES = {"work_model": ["Remote", "Hybrid", "On-site"], "employment_type": ["F
 SECTION = "## Job Search Settings\n"
 JOB_FIELDS = ("id, source, title, company, location, work_model, employment_type, posted_at, found_at, "
               "filter_passed, filter_reason, prescore_total, prescore_keywords, prescore_title, score_partial, "
-              "matched_keywords, duplicate_of, emailed_at, url, run_id")
+              "matched_keywords, duplicate_of, emailed_at, url, run_id, description IS NOT NULL AS description")
 
 
 # --- file writers -----------------------------------------------------------
@@ -89,6 +91,7 @@ def read_config() -> dict:
         out[k] = float(env[k]) if env.get(k) else d
     out["email_cutoff"] = s.email_cutoff
     out["profile"] = {a: ", ".join(getattr(s, a)) for a in LIST_FIELDS}
+    out["profile"]["target_companies"] = [asdict(c) for c in s.target_companies]
     out["profile"]["salary_floor"] = s.salary_floor
     out["profile"]["search_radius"] = s.search_radius
     out["default_radius"] = settings.DEFAULT_RADIUS_MILES
@@ -137,6 +140,14 @@ def validate(body: dict) -> tuple[dict, float | None]:
     return env, cutoff
 
 
+def _company_entry(c) -> str:
+    """One company from the page as it is written in the profile."""
+    values = [str(c.get(k) or "").strip() for k in ("name", "system", "board")] if isinstance(c, dict) else [""]
+    if not values[0] or re.search(r"[;|]", values[0]) or len(values[0].splitlines()) > 1 or not settings.valid_board(*values[1:]):
+        raise ValueError(f"This company can't be saved: {values[0] or 'no name'}")
+    return " | ".join(values)
+
+
 def validate_profile(body: dict) -> dict:
     """Profile settings from the page -> {attr: value text}. Empty if the page sent none."""
     prof = body.get("profile")
@@ -145,7 +156,7 @@ def validate_profile(body: dict) -> dict:
     out = {}
     for a in LIST_FIELDS:
         v = str(prof.get(a) or "")
-        if re.search(r"[\r\n]", v):
+        if len(v.splitlines()) > 1:
             raise ValueError(f"{a} must be one line")  # a newline would write a new profile line
         items = [x.strip() for x in v.split(",") if x.strip()]
         if a in CHOICES:
@@ -155,6 +166,8 @@ def validate_profile(body: dict) -> dict:
                 raise ValueError(f"{a}: {', '.join(bad)} isn't one of {', '.join(CHOICES[a])}")
             items = [allowed[x.lower()] for x in items]
         out[a] = ", ".join(items)
+    if "target_companies" in prof:
+        out["target_companies"] = "; ".join(_company_entry(c) for c in prof["target_companies"])
     rad = prof.get("search_radius")
     out["search_radius"] = "" if rad in (None, "") else f"{_num(prof, 'search_radius', 1, 100, True)}"
     sal = prof.get("salary_floor")
@@ -168,8 +181,10 @@ def apply_profile(text: str, prof: dict, cutoff) -> str:
     return settings.set_value(text, "email_cutoff", "" if cutoff is None else f"{cutoff:g}")
 
 
-def apply_schedule(env: dict) -> str | None:
-    """Install/replace this computer's scheduled job when the saved interval differs from the installed one.
+def apply_schedule(env: dict, upgrade=False) -> str | None:
+    """Install this computer's scheduled job if it's missing. The hours are read from .env at each check, so only a schedule
+    from version 0.2 or older, which runs every N hours, needs replacing when they change, or when
+    setup (upgrade) has just promised 15-minute checks.
     Returns a message for the page, or None when nothing changed."""
     platform, hours = env.get("SCHEDULE_PLATFORM"), env.get("SCHEDULE_HOURS")
     if platform is None or hours is None:
@@ -177,13 +192,32 @@ def apply_schedule(env: dict) -> str | None:
     if platform != schedule.this_platform():
         return (f"Schedule saved for {platform} but not applied: this computer is {schedule.this_platform()}. "
                 f"Run `python -m collector schedule install` on the {platform} computer.")
-    if schedule.installed_hours() == hours:
+    have = schedule.installed_minutes()
+    if have == config.TICK_MINUTES or (have == hours * 60 and not upgrade):
         return None  # reinstalling would start an unneeded run
+    if _lock_held():
+        return "Settings saved, but the schedule wasn't applied: a check is running. Try again in a few minutes."
     try:
-        return schedule.install(platform, hours)
+        return schedule.install(platform)
     except (SystemExit, subprocess.CalledProcessError, OSError) as e:
         detail = getattr(e, "stderr", None) or e
         return f"Settings saved, but the schedule wasn't applied: {str(detail).strip()[:200]}"
+
+
+def schedule_state() -> dict:
+    """old: a schedule from before the 15-minute checks; the page offers to replace it."""
+    have = schedule.installed_minutes()
+    return {"minutes": have, "old": have is not None and have != config.TICK_MINUTES}
+
+
+def upgrade_schedule() -> dict:
+    if _lock_held():  # replacing the job would stop a check it started, and lose what that check found
+        raise Busy("A check is running. Try again in a few minutes.")
+    try:
+        msg = schedule.install(schedule.this_platform())
+    except (SystemExit, subprocess.CalledProcessError, OSError) as e:
+        raise ValueError(f"The schedule wasn't changed: {str(getattr(e, 'stderr', None) or e).strip()[:200]}") from None
+    return {**schedule_state(), "message": msg}
 
 
 def save_config(body: dict) -> str | None:
@@ -193,9 +227,11 @@ def save_config(body: dict) -> str | None:
     merged = {**cur, **body, "profile": {**cur["profile"], **(body.get("profile") or {})}}
     env, cutoff = validate(merged)
     prof = validate_profile(merged)
+    unread = settings.parse(profile_text()).unread_companies  # hand-written entries the page can't show
+    prof["target_companies"] = "; ".join(filter(None, [prof["target_companies"], *unread]))
     update_env(ENV_PATH, env)
     _atomic_write(config.PROFILE_PATH, apply_profile(profile_text(), prof, cutoff))
-    return apply_schedule(env) if "SCHEDULE_HOURS" in body else None
+    return apply_schedule(env, bool(body.get("SCHEDULE_UPGRADE"))) if "SCHEDULE_HOURS" in body else None
 
 
 # --- queries ------------------------------------------------------------------
@@ -207,7 +243,11 @@ def query_jobs(conn, start=None, end=None, field="found"):
     if end:
         where.append(f"{col} <= ?"); args.append(end)
     sql = f"SELECT {JOB_FIELDS} FROM jobs {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY found_at DESC, id DESC"
-    return [dict(r) for r in conn.execute(sql, args)]
+    rows = [dict(r) for r in conn.execute(sql, args)]
+    for r in rows:
+        r["remote_unconfirmed"] = normalize.remote_unconfirmed(r)
+        del r["description"]  # only whether there is one; the text comes with /api/jobs/<id>
+    return rows
 
 
 def preview(conn, body: dict, start=None, end=None):
@@ -284,6 +324,9 @@ def _start_run() -> bool:
     last = db.last_runs(db.connect(config.DB_PATH), 1)
     RUN["after_id"] = last[0]["id"] if last else 0  # only a run newer than this is "the" result
     if _lock_held():
+        if last and last[0]["quick"] and not last[0]["finished_at"]:
+            RUN["watching"] = False
+            raise Busy("A quick check of your companies is running. Try again in a minute.")
         RUN["proc"] = None
         if last and not last[0]["finished_at"]:  # the check we join already wrote its run row
             RUN["after_id"] -= 1
@@ -321,9 +364,12 @@ def run_status(conn) -> dict:
                  if not m.endswith(":") and "{'" not in m]
     # the first run after the click is ours (or the one we joined); a later scheduled one never is
     row = None if RUN["after_id"] is None else conn.execute(
-        "SELECT * FROM runs WHERE id > ? ORDER BY id LIMIT 1", (RUN["after_id"],)).fetchone()
+        "SELECT * FROM runs WHERE id > ? AND NOT COALESCE(quick, 0) ORDER BY id LIMIT 1", (RUN["after_id"],)).fetchone()
+    quick = row is None and RUN["after_id"] is not None and conn.execute(
+        "SELECT 1 FROM runs WHERE id > ? AND quick", (RUN["after_id"],)).fetchone() is not None
     mine = row is not None and row["finished_at"]
-    return {"running": running, "lines": lines[-8:], "run": dict(row) if mine and not running else None}
+    return {"running": running, "lines": lines[-8:], "run": dict(row) if mine and not running else None,
+            "quick": quick}  # quick: a 15-minute check got there first, so the full one didn't run
 
 
 # --- HTTP ---------------------------------------------------------------------
@@ -378,6 +424,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, read_config())
             if u.path == "/api/run":
                 return self._send(200, run_status(conn))
+            if u.path == "/api/schedule":
+                return self._send(200, schedule_state())
+            if u.path == "/api/companies":
+                return self._send(200, {"companies": companies.load(), "failing": sorted(companies.failing(conn))})
             if u.path == "/api/folder":
                 return self._send(200, folder.describe(q.get("path", "")))
             return self._send(404, {"error": "not found"})
@@ -398,6 +448,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {**read_config(), "schedule_message": msg})
             if u.path == "/api/run":
                 return self._send(200, {"started": start_run()})
+            if u.path == "/api/schedule":
+                return self._send(200, upgrade_schedule())
+            if u.path == "/api/companies/add":
+                return self._send(200, companies.add(str(body.get("link") or "")))
             if u.path == "/api/folder/choose":
                 return self._send(200, {"path": folder.choose_native()})
             if u.path == "/api/folder":

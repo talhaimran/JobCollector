@@ -7,6 +7,9 @@ One sweep at most every LINKEDIN_MIN_HOURS. Each sweep:
    Job pages stop when the budget left only covers page 1 of each search still to come.
 Every request counts against LINKEDIN_REQUEST_BUDGET. The first 429 ends the sweep; the next one comes after
 the usual LINKEDIN_MIN_HOURS (a blocked sweep costs only a request or two, so there's no back-off).
+
+With LINKEDIN_LIGHT on, a check is instead one search (every title at once, places taking turns, newest first) and up to two
+job pages, every 30 minutes. A block doubles that wait, up to 4 hours; a clean check halves it again.
 """
 import logging
 import random
@@ -110,9 +113,11 @@ def parse_detail(html: str) -> dict:
 
 # --- queries and state ----------------------------------------------------------
 def build_queries(s) -> list[dict]:
-    qs = [{"title": t, "location": l, "remote": False, "distance": s.radius()}
-          for t in search_titles(s.target_titles) for l in s.search_where()]
-    qs += [{"title": t, "location": c, "remote": True} for t in search_titles(s.target_titles) for c in s.remote_in]
+    titles = search_titles(s.target_titles)
+    if config.LINKEDIN_LIGHT:
+        titles = [" OR ".join('"%s"' % t.replace('"', "") for t in titles)]
+    qs = [{"title": t, "location": l, "remote": False, "distance": s.radius()} for t in titles for l in s.search_where()]
+    qs += [{"title": t, "location": c, "remote": True} for t in titles for c in s.remote_in]
     for q in qs:
         q["key"] = f"{q['title']}|{q['location']}|{'remote' if q['remote'] else 'local'}"
     return qs
@@ -131,8 +136,12 @@ def due(conn, now) -> tuple[bool, datetime | None]:
     last = db.kv_get(conn, "linkedin_last_sweep")
     if not last:
         return True, None
-    nxt = normalize.parse_dt(last) + timedelta(hours=config.LINKEDIN_MIN_HOURS)
-    return now >= nxt, nxt
+    minutes = _light_wait(conn) if config.LINKEDIN_LIGHT else config.LINKEDIN_MIN_HOURS * 60
+    return normalize.is_due(last, minutes, now), normalize.parse_dt(last) + timedelta(minutes=minutes)
+
+
+def _light_wait(conn) -> int:
+    return int(db.kv_get(conn, "linkedin_wait", config.LINKEDIN_LIGHT_WAIT[0]))
 
 
 def pending_rows(conn) -> list:
@@ -153,41 +162,76 @@ def sweep(conn, s, now=None, get=None, sleep=time.sleep) -> dict:
         out["skipped"] = f"next LinkedIn sweep after {nxt.astimezone():%H:%M}"
         log.info("linkedin: %s", out["skipped"])
         return out
-    client = Client(config.LINKEDIN_REQUEST_BUDGET, get, sleep)
+    budget = config.LINKEDIN_LIGHT_BUDGET if config.LINKEDIN_LIGHT else config.LINKEDIN_REQUEST_BUDGET
+    client = Client(budget, get, sleep)
     blocked = None
     try:
+        if config.LINKEDIN_LIGHT:
+            _light_search(conn, client, s, now, out)
         # 1. descriptions still missing from earlier sweeps
         for row in pending_rows(conn):
             out["refreshed"][row["id"]] = _detail(client, row["url"], row["title"], row["location"])
             conn.execute("UPDATE jobs SET description_tries = description_tries + 1 WHERE id = ?", (row["id"],))
         # 2. searches, least recently successful first
-        last = {r["key"]: r["last_success"] for r in conn.execute("SELECT * FROM linkedin_queries")}
-        queries = sorted(build_queries(s), key=lambda q: last.get(q["key"]) or "")
-        for i, q in enumerate(queries):
-            since = normalize.parse_dt(last[q["key"]]) if last.get(q["key"]) else now - timedelta(hours=config.HOURS_OLD)
-            seconds = int((now - since).total_seconds()) + 3600  # one hour of overlap
-            new, done = _search(conn, client, s, q, min(seconds, 30 * 86400), out, later_searches=len(queries) - i - 1)
+        queries = [] if config.LINKEDIN_LIGHT else _oldest_first(conn, s, now)
+        for i, (q, seconds) in enumerate(queries):
+            new, done = _search(conn, client, s, q, seconds, out, later_searches=len(queries) - i - 1)
             log.info("linkedin: %s @ %s%s -> %d new%s", q["title"], q["location"], " (remote)" if q["remote"] else "",
                      new, "" if done else " (more pages next sweep)")
             if not done:
                 continue  # not a success: it goes first next sweep, from the same start time
-            conn.execute("INSERT INTO linkedin_queries(key, last_success) VALUES (?, ?) "
-                         "ON CONFLICT(key) DO UPDATE SET last_success = excluded.last_success", (q["key"], now.isoformat()))
+            _succeeded(conn, q, now)
     except OutOfBudget:
-        log.info("linkedin: request budget of %d used; the rest waits for the next sweep", config.LINKEDIN_REQUEST_BUDGET)
+        log.info("linkedin: request budget of %d used; the rest waits for the next sweep", budget)
     except Blocked as e:
         blocked = str(e)
     except requests.RequestException as e:
         out["errors"].append(f"linkedin: {type(e).__name__}: {str(e)[:200]}")
+    hours = config.LINKEDIN_MIN_HOURS
+    if config.LINKEDIN_LIGHT:
+        shortest, longest = config.LINKEDIN_LIGHT_WAIT
+        wait = _light_wait(conn)
+        # other errors (offline, say) are no sign of a block, so they leave the wait as it is
+        wait = min(wait * 2, longest) if blocked else wait if out["errors"] else max(wait // 2, shortest)
+        db.kv_set(conn, "linkedin_wait", wait)
+        hours = wait / 60
     if blocked:
-        out["errors"].append(f"linkedin: blocked ({blocked}) after {client.used} requests; "
-                             f"next sweep in {config.LINKEDIN_MIN_HOURS:g} h")
+        out["errors"].append(f"linkedin: blocked ({blocked}) after {client.used} requests; next sweep in {hours:g} h")
         log.warning(out["errors"][-1])
     db.kv_set(conn, "linkedin_last_sweep", now.isoformat())
     conn.commit()
     log.info("linkedin: %d requests used, %d new jobs, %d job pages refreshed",
              client.used, out["found"], sum(1 for v in out["refreshed"].values() if v))
     return out
+
+
+def _oldest_first(conn, s, now) -> list[tuple[dict, int]]:
+    """(query, seconds to look back), least recently successful first."""
+    last = {r["key"]: r["last_success"] for r in conn.execute("SELECT * FROM linkedin_queries")}
+    out = []
+    for q in sorted(build_queries(s), key=lambda q: last.get(q["key"]) or ""):
+        since = normalize.parse_dt(last[q["key"]]) if last.get(q["key"]) else now - timedelta(hours=config.HOURS_OLD)
+        out.append((q, min(int((now - since).total_seconds()) + 3600, 30 * 86400)))  # one hour of overlap
+    return out
+
+
+def _succeeded(conn, q, now):
+    conn.execute("INSERT INTO linkedin_queries(key, last_success) VALUES (?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET last_success = excluded.last_success", (q["key"], now.isoformat()))
+
+
+def _light_search(conn, client, s, now, out):
+    for q, seconds in _oldest_first(conn, s, now)[:1]:
+        cards = parse_cards(client.get(SEARCH, _params(q, seconds, 0)).text, q["remote"])
+        out["jobs"] = fresh = [j for j in cards if not db.seen(conn, j["source"], j["source_job_id"], j["url"])]
+        out["found"] = len(fresh)
+        _succeeded(conn, q, now)
+        if len(fresh) == PER_PAGE:
+            # shortcut: the 11th newest job onwards is missed; read page 2 at the next check if the trial shows this often
+            log.warning("linkedin: %s (light) filled the page with new jobs; older ones may be missed", q["location"])
+        for j in fresh:
+            if filters.check(j, s)[0]:
+                j.update(_detail(client, j["url"], j["title"], j["location"]))
 
 
 def _search(conn, client, s, q, seconds, out, later_searches) -> int:

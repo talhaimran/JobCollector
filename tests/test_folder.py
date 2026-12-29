@@ -39,7 +39,7 @@ def test_run_logs_into_the_data_folder(tmp_path, monkeypatch, caplog):
     from collector import cli
     caplog.set_level(logging.INFO)  # pytest's handlers make basicConfig a no-op, so set the level here
     config.use_folder(tmp_path)
-    monkeypatch.setattr(cli.pipeline, "run", lambda dry_run: logging.getLogger("collector.x").info("hello from a run"))
+    monkeypatch.setattr(cli.pipeline, "run", lambda **kw: logging.getLogger("collector.x").info("hello from a run"))
     try:
         cli.main(["run", "--dry-run"])
     finally:
@@ -298,10 +298,10 @@ def test_run_started_before_a_switch_skips_instead_of_using_the_old_folder(app, 
     folder.switch(str(tmp_path / "new"), "copy")  # ...while the page switched folders
     config.use_folder(loaded)
     caplog.set_level(logging.INFO)
-    cli.cmd_run(argparse.Namespace(dry_run=True))
+    cli.cmd_run(argparse.Namespace(dry_run=True, due=False))
     assert ran == [] and "data folder changed" in caplog.text
     config.use_folder(tmp_path / "new")
-    cli.cmd_run(argparse.Namespace(dry_run=True))  # the next check uses the new folder
+    cli.cmd_run(argparse.Namespace(dry_run=True, due=False))  # the next check uses the new folder
     assert ran == [tmp_path / "new"]
 
 

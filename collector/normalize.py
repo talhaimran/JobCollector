@@ -2,7 +2,7 @@
 import html
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
 FIELDS = ["source", "source_job_id", "url", "title", "company", "location", "work_model",
@@ -205,6 +205,19 @@ def feed_timestamp(j: dict) -> str | None:
     return max(stamps, key=parse_dt) if stamps else None
 
 
+def remote_unconfirmed(job: dict) -> bool:
+    """"Remote" that rests only on LinkedIn's signed-out remote filter, which returns on-site jobs too."""
+    return (job.get("source") == "linkedin" and job.get("work_model") == "remote" and not job.get("description")
+            and detect_work_model(job.get("title"), job.get("location")) != "remote")
+
+
+def is_due(last: str | None, minutes: float, now: datetime) -> bool:
+    """Has `minutes` passed since `last`? Five minutes early counts (ticks aren't exact), and so does a `last` in the
+    future: the computer's clock moved back."""
+    return not last or not parse_dt(last) <= now < parse_dt(last) + timedelta(minutes=minutes - 5)
+
+
 def parse_dt(s: str) -> datetime:
-    d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    s = re.sub(r"\.\d+", "", s.replace("Z", "+00:00"))  # Python 3.10 takes only some fractions, and only +00:00
+    d = datetime.fromisoformat(re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", s))
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)

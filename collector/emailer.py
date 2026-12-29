@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 
 from . import config
-from .normalize import parse_dt
+from .normalize import parse_dt, remote_unconfirmed
 
 
 def ago(posted_at: str | None, now: datetime) -> str:
@@ -49,7 +49,8 @@ def build(jobs: list[dict], stats: dict, filters_off: list, errors: dict, now: d
     text, rows = [subject, ""], []
     for j in jobs:
         kws = ", ".join(j.get("matched_keywords") or []) or "none"
-        meta = [j.get("company") or "?", j.get("location") or "?", j.get("work_model"), j["source"],
+        meta = [j.get("company") or "?", j.get("location") or "?",
+                "Remote not confirmed" if remote_unconfirmed(j) else j.get("work_model"), j["source"],
                 f"posted {j.get('posted_at') or '?'} ({ago(j.get('posted_at'), now)})"]
         extra = [x for x in [_salary(j), *flags(j)] if x]
         score = f"{j['prescore_total']:.0f}" + (" partial" if j.get("score_partial") else "")

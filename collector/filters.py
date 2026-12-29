@@ -14,7 +14,10 @@ US_STATES = {"al", "ak", "az", "ar", "ca", "co", "ct", "de", "fl", "ga", "hi", "
              "nm", "ny", "nc", "nd", "oh", "ok", "or", "pa", "ri", "sc", "sd", "tn", "tx", "ut", "vt",
              "va", "wa", "wv", "wi", "wy", "dc", "california", "new york", "texas", "florida",
              "washington", "illinois", "massachusetts", "colorado", "georgia", "virginia"}
-COUNTRIES = {"canada": "canada", "united states": "united states", "usa": "united states",
+COUNTRIES = {"can": "canada", "gbr": "united kingdom", "irl": "ireland", "ind": "india", "deu": "germany", "fra": "france",
+             "nld": "netherlands", "esp": "spain", "pol": "poland", "mex": "mexico", "bra": "brazil", "aus": "australia",
+             "phl": "philippines", "sgp": "singapore",  # Workday and Phenom write three-letter codes
+             "canada": "canada", "united states": "united states", "united states of america": "united states", "usa": "united states",
              "us": "united states", "u s": "united states", "america": "united states",
              "united kingdom": "united kingdom", "uk": "united kingdom", "england": "united kingdom",
              "ireland": "ireland", "india": "india", "germany": "germany", "france": "france",
@@ -24,7 +27,8 @@ COUNTRIES = {"canada": "canada", "united states": "united states", "usa": "unite
 
 
 def _tokens(location: str) -> list[str]:
-    return [re.sub(r"[^\w\s]", " ", t).strip().lower() for t in re.split(r"[,(/|\-–]", location or "")]
+    location = re.sub(r"\bremote\b(\s+in\b)?", ",", location or "", flags=re.I)  # "Remote UK", "Remote in Canada"
+    return [re.sub(r"[^\w\s]", " ", t).strip().lower() for t in re.split(r"[,(/|\-–]", location)]
 
 
 def detect_country(location: str | None) -> str | None:
@@ -56,6 +60,13 @@ def location_matches(job_location: str | None, wanted: list[str]) -> bool:
     return False
 
 
+def best_location(places: list[str], s: Settings) -> str | None:
+    """One location text for a job open in several places: their cities if it has any, else their countries."""
+    allowed = {r.lower() for r in s.remote_in}
+    return " / ".join([p for p in places if location_matches(p, s.locations)]
+                      or [p for p in places if detect_country(p) in allowed] or places) or None
+
+
 def _norm_model(m: str) -> str:
     m = re.sub(r"[^a-z]", "", m.lower())
     return "on-site" if m in ("onsite", "inoffice", "office") else m
@@ -70,20 +81,29 @@ def yearly_salary(amount, interval) -> float | None:
     return float(amount) * HOURS_PER.get(interval or "yearly", 1)
 
 
-def check(job: dict, s: Settings) -> tuple[bool, str | None]:
-    title, desc = job.get("title") or "", job.get("description") or ""
+def title_reason(job: dict, s: Settings) -> str | None:
+    """Why the company or title alone rules the job out, or None: enough to decide whether to open its page."""
+    title = job.get("title") or ""
 
     if s.excluded_companies:
         c = norm_company(job.get("company"))
         if c and any(norm_company(x) == c for x in s.excluded_companies):
-            return False, f"excluded company: {job.get('company')}"
+            return f"excluded company: {job.get('company')}"
 
     for t in s.exclude_titles:
         if phrase_in(t, title):
-            return False, f"excluded title: {t}"
+            return f"excluded title: {t}"
 
     if s.target_titles and not any(phrase_in(t, title) for t in s.target_titles):
-        return False, "title not in target titles"
+        return "title not in target titles"
+    return None
+
+
+def check(job: dict, s: Settings) -> tuple[bool, str | None]:
+    title, desc = job.get("title") or "", job.get("description") or ""
+
+    if reason := title_reason(job, s):
+        return False, reason
 
     model, loc = job.get("work_model") or "unknown", job.get("location")
     if s.work_model and model != "unknown" and model not in {_norm_model(m) for m in s.work_model}:

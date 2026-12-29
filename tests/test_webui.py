@@ -73,7 +73,7 @@ def server(tmp_path, monkeypatch):
                          "filter_reason": "title not in target titles"})
     conn.commit()
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()
 
@@ -164,7 +164,7 @@ def _hold_port(handler):
     import threading
     from http.server import ThreadingHTTPServer
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     return httpd
 
 
@@ -206,7 +206,7 @@ def test_partial_save_keeps_other_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PROFILE_PATH", tmp_path / "candidate-profile.md")
     monkeypatch.setattr(webui, "ENV_PATH", tmp_path / ".env")
     applied = []
-    monkeypatch.setattr(webui, "apply_schedule", lambda env: applied.append(env))
+    monkeypatch.setattr(webui, "apply_schedule", lambda env, upgrade=False: applied.append(env))
     webui.save_config({**GOOD, "SCHEDULE_HOURS": 2, "profile": PROFILE_BODY})
     assert len(applied) == 1
     webui.save_config({"profile": {"target_titles": "Scrum Master"}})  # one wizard step
@@ -300,7 +300,7 @@ def test_run_now_joins_a_check_already_running(server, tmp_path):
 
 def test_setup_wizard_markup():
     page = webui.PAGE.read_text()
-    assert 'id="view-setup"' in page and page.count('<section class="group" data-step="') == 5
+    assert 'id="view-setup"' in page and page.count('<section class="group" data-step="') == 6
     assert ("Skip email? Job Collector won't send you any updates. "
             "You'll only see new jobs when you open this page.") in page
     assert "Run setup again" in page

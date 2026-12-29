@@ -118,6 +118,27 @@ textarea { font: inherit; resize: vertical; }
 .folder-pick { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
 .folder-pick p { margin: 0; line-height: 1.5; }
 .sub-h { font-size: 14px; font-weight: 600; margin: 8px 0 0; }
+/* companies to watch */
+#companies-box p { margin: 0; }
+.co-bar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; min-height: 28px; }
+.co-bar .linklike { padding: 4px 0; } .co-bar #co-all { margin-left: auto; }
+#co-search { width: 100%; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--accent-soft); border-radius: 99px; padding: 4px 10px; min-height: 28px; cursor: pointer; font-size: 13px; }
+.tag:hover { border-color: var(--accent); } .tag svg { width: 10px; height: 10px; }
+.co-groups { border: 1px solid var(--line); border-radius: 8px; }
+.co-groups details + details { border-top: 1px solid var(--line); }
+.co-groups summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; min-height: 44px; cursor: pointer; list-style: none; font-weight: 500; }
+.co-groups summary::-webkit-details-marker { display: none; }
+.co-groups summary svg { width: 12px; height: 12px; flex: none; color: var(--muted); }
+.co-groups details[open] summary svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) { .co-groups summary svg { transition: transform .15s ease-out; } }
+.co-groups summary .count { margin-left: auto; font-weight: 400; font-size: 12.5px; }
+.co-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; padding: 0 12px 10px 32px; }
+.co-grid .check { min-height: 32px; cursor: pointer; }
+.setup .co-grid .check { min-height: 44px; }
+.co-grid input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.sched-old { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0; }
 /* setup wizard */
 .setup { max-width: 640px; width: 100%; margin: 0 auto; display: grid; gap: 16px; }
 .setup .group { padding: 24px; gap: 16px; }
@@ -126,9 +147,10 @@ textarea { font: inherit; resize: vertical; }
 .setup p { margin: 0; line-height: 1.55; }
 .setup .btn { min-height: 44px; padding: 10px 18px; }
 .setup input[type=text], .setup input[type=email], .setup input[type=password], .setup input[type=number], .setup select { min-height: 44px; font-size: 15px; }
+.sub code { overflow-wrap: anywhere; }
 .step-count { color: var(--muted); font-size: 13px; margin: 0; }
 .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
-.progress i { display: block; height: 100%; width: 20%; background: var(--accent); }
+.progress i { display: block; height: 100%; width: 16.7%; background: var(--accent); }
 @media (prefers-reduced-motion: no-preference) { .progress i { transition: width .25s ease-out; } }
 .setup-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .setup-nav .later { color: var(--muted); margin-right: auto; padding: 10px 4px; }
@@ -206,12 +228,12 @@ dialog h2 { font-size: 17px; }
 
 <main class="wrap" id="view-setup" hidden>
   <div class="setup">
-    <p class="step-count" id="su-count">Step 1 of 5</p>
-    <div class="progress" role="progressbar" aria-label="Setup progress" aria-valuemin="1" aria-valuemax="5" aria-valuenow="1"><i id="su-bar"></i></div>
+    <p class="step-count" id="su-count">Step 1 of 6</p>
+    <div class="progress" role="progressbar" aria-label="Setup progress" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1"><i id="su-bar"></i></div>
 
     <section class="group" data-step="1" hidden>
       <h1 tabindex="-1">Welcome to Job Collector</h1>
-      <p>Every few hours it checks LinkedIn, Indeed, Glassdoor, Randstad and Robert Half for jobs that fit you, and emails you only the new ones. Setup takes about three minutes.</p>
+      <p>It checks LinkedIn, Indeed, Glassdoor, Randstad, Robert Half and the companies you pick for jobs that fit you, and emails you only the new ones. Setup takes about three minutes.</p>
       <p><strong>Where should your job data live?</strong> Your settings and saved jobs go in one folder. A folder in Documents (or iCloud Drive, Dropbox, OneDrive) is easy to find and back up.</p>
       <div><button type="button" class="btn" id="su-suggest">Use Documents/Job Collector</button></div>
       <div id="su-folder-slot"></div>
@@ -243,6 +265,12 @@ dialog h2 { font-size: 17px; }
     </section>
 
     <section class="group" data-step="3" hidden>
+      <h1 tabindex="-1">Any companies to watch?</h1>
+      <p>Pick employers you'd like to hear from first. You can skip this and add them later in Settings.</p>
+      <div id="su-companies-slot"></div>
+    </section>
+
+    <section class="group" data-step="4" hidden>
       <h1 tabindex="-1">Where should we email new jobs?</h1>
       <div class="field"><label for="su-to">Send new jobs to</label>
         <input type="email" id="su-to" autocomplete="email" aria-describedby="su-to-err"><span class="field-err" id="su-to-err" role="alert"></span></div>
@@ -262,15 +290,15 @@ dialog h2 { font-size: 17px; }
       <p><button type="button" class="linklike" id="su-skip">Skip email for now</button></p>
     </section>
 
-    <section class="group" data-step="4" hidden>
+    <section class="group" data-step="5" hidden>
       <h1 tabindex="-1">How often should it check?</h1>
-      <div class="field"><label for="su-hours">Check for new jobs every</label>
+      <div class="field"><label for="su-hours">Check the job boards every</label>
         <select id="su-hours"><option value="1">1 hour</option><option value="2">2 hours</option><option value="3">3 hours</option><option value="4">4 hours</option><option value="6">6 hours</option><option value="12">12 hours</option></select>
-        <span class="hint">Checks run while this computer is on and awake, even when this page is closed. LinkedIn is checked at most every 4 hours.</span></div>
+        <span class="hint">Checks run while this computer is on and awake, even when this page is closed. Companies you picked are checked every 15 minutes, LinkedIn at most every 4 hours.</span></div>
       <span class="status" id="su-sched-status" role="status"></span>
     </section>
 
-    <section class="group" data-step="5" hidden>
+    <section class="group" data-step="6" hidden>
       <h1 tabindex="-1">Find your first jobs</h1>
       <p id="su-run-intro">Run the first check now to see it working. It usually takes 2–5 minutes, and you can leave this page while it runs.</p>
       <div><button type="button" class="btn primary" id="su-run">Find jobs now</button></div>
@@ -299,12 +327,13 @@ dialog h2 { font-size: 17px; }
 <main class="wrap" id="view-settings" hidden>
   <div>
     <div class="setup-nav"><h1>Settings</h1><a class="btn" href="#setup/1" style="margin-left:auto">Run setup again</a></div>
-    <p class="sub">Scoring values and email details are saved to <code>.env</code>. Job search settings and the email cutoff are saved to your profile (<code id="profile-path">candidate-profile.md</code>)<span id="profile-new" hidden>, which will be created when you save</span>. Changes apply from the next run; scores already saved don't change.</p>
+    <p class="sub">Scoring values and email details are saved to <code>.env</code>. Job search settings and the email cutoff are saved to your profile (<code id="profile-path">candidate-profile.md</code>)<span id="profile-new" hidden>, which will be created when you save</span>. Changes apply from the next check. Changed titles, filters, keywords or scoring are also tried on unsent jobs from the last 3 days that the old settings held back.</p>
   </div>
   <div class="settings">
     <form id="cfg" class="group-stack" style="display:flex;flex-direction:column;gap:16px" novalidate>
       <div class="tabs" role="tablist" aria-label="Settings sections">
         <button type="button" role="tab" id="t-search" data-tab="search" aria-controls="tab-search" aria-selected="false" tabindex="-1">Search<span class="dot" hidden> •</span></button>
+        <button type="button" role="tab" id="t-companies" data-tab="companies" aria-controls="tab-companies" aria-selected="false" tabindex="-1">Companies<span class="dot" hidden> •</span></button>
         <button type="button" role="tab" id="t-filters" data-tab="filters" aria-controls="tab-filters" aria-selected="false" tabindex="-1">Filters<span class="dot" hidden> •</span></button>
         <button type="button" role="tab" id="t-scoring" data-tab="scoring" aria-controls="tab-scoring" aria-selected="false" tabindex="-1">Match score<span class="dot" hidden> •</span></button>
         <button type="button" role="tab" id="t-email" data-tab="email" aria-controls="tab-email" aria-selected="false" tabindex="-1">Email<span class="dot" hidden> •</span></button>
@@ -317,6 +346,23 @@ dialog h2 { font-size: 17px; }
         <div class="row2">
           <div class="field"><label for="p-search_locations">Search locations</label><input type="text" id="p-search_locations" data-profile><span class="hint">Where the job boards look, each with the radius, e.g. Kitchener ON. Blank uses the accepted cities.</span></div>
           <div class="field"><label for="p-search_radius">Search radius (miles)</label><input type="number" id="p-search_radius" min="1" max="100" step="1" data-profile><span class="hint" id="radius-hint">25 miles ≈ 40 km.</span></div>
+        </div>
+      </section>
+
+      <section class="group" role="tabpanel" id="tab-companies" aria-labelledby="t-companies" hidden>
+        <div id="companies-box" style="display:grid;gap:12px">
+          <p class="hint">Checked every 15 minutes, straight from each company's own careers page. Only jobs that match your settings are emailed.</p>
+          <div class="banner sched-old" hidden><span class="sched-old-text"></span><button type="button" class="btn sched-new">Turn on 15-minute checks</button><span class="status sched-msg" role="status"></span></div>
+          <input type="search" id="co-search" data-local aria-label="Search companies" placeholder="Search companies" autocomplete="off">
+          <div class="co-bar"><span id="co-count" role="status">0 selected</span><button type="button" class="linklike" id="co-clear" hidden>Clear</button>
+            <button type="button" class="linklike" id="co-all" aria-expanded="false">Show all</button></div>
+          <div class="tags" id="co-tags" aria-label="Selected companies" role="group" hidden></div>
+          <div class="co-groups" id="co-groups"></div>
+          <p class="hint" id="co-none" hidden></p>
+          <div class="field"><label for="co-link">Not listed?</label>
+            <div class="pathline"><input type="text" id="co-link" data-local placeholder="Paste a link to its careers page" autocomplete="off" spellcheck="false" aria-describedby="co-link-hint co-link-msg"><button type="button" class="btn" id="co-add">Add</button></div>
+            <span class="hint" id="co-link-hint">Works for careers pages on Greenhouse, Lever, Ashby, Workday and Dayforce.</span>
+            <span class="status" id="co-link-msg" role="status"></span></div>
         </div>
       </section>
 
@@ -409,13 +455,14 @@ dialog h2 { font-size: 17px; }
             <span class="status" id="update-msg" role="status" aria-live="polite"></span></div>
         </fieldset>
         <h3 class="sub-h">Schedule</h3>
-        <p class="hint">How often the collector runs on this computer. LinkedIn is searched at most every 4 hours whatever this says.</p>
+        <p class="hint">Companies you watch are checked every 15 minutes. LinkedIn is searched at most every 4 hours, whatever this says, because it blocks frequent searches.</p>
+        <div class="banner sched-old" hidden><span class="sched-old-text"></span><button type="button" class="btn sched-new">Turn on 15-minute checks</button><span class="status sched-msg" role="status"></span></div>
         <div class="row2">
           <div class="field"><label for="platform">Computer</label>
             <select id="platform"><option value="mac">macOS (launchd)</option><option value="windows">Windows (Task Scheduler)</option></select></div>
-          <div class="field"><label for="hours">Run every (hours)</label><input type="number" id="hours" min="1" max="23" step="1"></div>
+          <div class="field"><label for="hours">Check job boards every (hours)</label><input type="number" id="hours" min="1" max="23" step="1"></div>
         </div>
-        <span class="hint">Saving applies it to this computer, replacing the scheduled job (never adding a second one). When the interval changes, a run starts right away. For another computer, run <code id="sched-cmd"></code> there.</span>
+        <span class="hint">Checks run while this computer is on and awake. For another computer, run <code id="sched-cmd"></code> there.</span>
       </section>
 
       <div class="actions">
@@ -461,7 +508,7 @@ function route() {
   const v = hash === "#settings" ? "settings" : hash === "#setup" ? "setup" : "audit";
   $("view-audit").hidden = v !== "audit"; $("view-settings").hidden = v !== "settings"; $("view-setup").hidden = v !== "setup";
   if (v === "setup") { showStep(Number(tab) || 1); if (VIEW !== "setup") enterSetup(); }
-  else if (VIEW === "setup") $("tab-schedule").prepend($("folder-box"));  // give the folder box back to Settings
+  else if (VIEW === "setup") { $("tab-schedule").prepend($("folder-box")); $("tab-companies").append($("companies-box")); }  // back to Settings
   $("nav-audit").setAttribute("aria-current", v === "audit" ? "page" : "false");
   $("nav-settings").setAttribute("aria-current", v === "settings" ? "page" : "false");
   if (v === "settings") showTab(tab);
@@ -550,7 +597,7 @@ function render(keepPage) {
         ${kws.length ? `<div class="kw">${esc(kws.join(", "))}</div>` : ""}
         <button class="more" data-id="${j.id}" aria-expanded="false">description</button></td>
       <td>${esc(j.location)}</td>
-      <td class="mono">${esc(j.work_model)}</td>
+      <td class="mono">${j.remote_unconfirmed ? '<span class="pill dup" title="LinkedIn listed it as remote, but its job page wasn\'t read">remote, not confirmed</span>' : esc(j.work_model)}</td>
       <td class="mono">${esc(j.source)}</td>
       <td class="mono">${esc(j.posted_at || "–")}</td>
       <td class="mono">${esc(localTime(j.found_at))}</td>
@@ -580,7 +627,7 @@ function renderRuns() {
     $("runs").innerHTML = paged("runs", RUNS, "runs", renderRuns).map(r => {
       const errs = Object.values(JSON.parse(r.errors || "{}")).flat();
       const found = Object.entries(JSON.parse(r.jobs_found || "{}")).map(([k, v]) => `${k} ${v}`).join(", ");
-      return `<tr><td class="num">${r.id}</td><td class="mono">${esc(localTime(r.started_at))}</td><td>${esc(found)}</td>
+      return `<tr><td class="num">${r.id}${r.quick ? '<br><span class="co">quick</span>' : ""}</td><td class="mono">${esc(localTime(r.started_at))}</td><td>${esc(found)}</td>
         <td class="num">${r.new_jobs ?? "–"}</td><td class="num">${r.passed_filters ?? "–"}</td><td class="num">${r.emailed ?? "–"}</td>
         <td>${errs.length ? errs.map(m => `<div class="err">${esc(m)}</div>`).join("") : "none"}</td></tr>`;
     }).join("") || `<tr><td colspan="7" class="empty">No runs yet.</td></tr>`;
@@ -614,8 +661,8 @@ document.querySelector(".tabs").addEventListener("keydown", e => {
   if (j !== undefined) { e.preventDefault(); goTab(TABS[j % n], true); }
 });
 // unsaved-change dots: compare each panel's inputs with what was loaded
-const panelState = t => [...$("tab-" + t).querySelectorAll("input:not([data-local]), select, textarea")].map(el => el.type === "checkbox" ? el.checked : el.value).join("\u0000");
-let SAVED = {};
+const panelState = t => t === "companies" ? [...PICKS.keys()].sort().join() : [...$("tab-" + t).querySelectorAll("input:not([data-local]), select, textarea")].map(el => el.type === "checkbox" ? el.checked : el.value).join("\u0000");
+let SAVED = {}, PICKS = new Map();  // "system:board" -> {name, system, board}
 const markDirty = () => TABS.forEach(t => $("t-" + t).querySelector(".dot").hidden = !(t in SAVED) || panelState(t) === SAVED[t]);
 $("cfg").addEventListener("input", markDirty);
 
@@ -633,7 +680,7 @@ const TEXT_FIELDS = ["target_titles", "exclude_titles", "search_locations", "loc
 const CHECK_FIELDS = ["work_model", "employment_type"];
 const picked = name => [...document.querySelectorAll(`input[name="${name}"]:checked`)].map(c => c.value).join(", ");
 function profileForm() {
-  const p = {salary_floor: $("p-salary_floor").value, search_radius: $("p-search_radius").value};
+  const p = {salary_floor: $("p-salary_floor").value, search_radius: $("p-search_radius").value, target_companies: [...PICKS.values()]};
   TEXT_FIELDS.forEach(f => p[f] = $("p-" + f).value.replace(/\s*\n\s*/g, ", "));  // textareas may wrap onto new lines
   CHECK_FIELDS.forEach(f => p[f] = picked(f));
   return p;
@@ -660,6 +707,7 @@ async function loadSettings() {
   $("p-salary_floor").value = P.salary_floor ?? "";
   $("p-search_radius").value = P.search_radius ?? ""; $("p-search_radius").placeholder = CFG.default_radius; radiusHint();
   $("profile-new").hidden = CFG.profile_exists;
+  PICKS = new Map(P.target_companies.map(c => [coKey(c), c])); loadCompanies(); loadSchedule();
   $("folder-now").textContent = CFG.job_folder;
   $("email-off").hidden = emailReady();
   $("kw-count").textContent = kwCount();
@@ -727,6 +775,107 @@ $("test").addEventListener("click", async () => {
   finally { $("test").disabled = false; }
 });
 
+/* ---------- companies to watch ---------- */
+let COMPANIES = [], FAILING = new Set(), CO_OPEN = new Set();  // CO_OPEN: the groups the person opened, to go back to after a search
+const coKey = c => `${c.system}:${c.board}`, MINE = "Added by you";
+const X = '<svg viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+async function loadCompanies() {
+  try {
+    const r = await api("/api/companies");
+    COMPANIES = r.companies; FAILING = new Set(r.failing);
+    drawCompanies();
+  } catch (e) { drawCompanies(); $("co-none").hidden = false; $("co-none").textContent = "Couldn't load the list: " + e.message; }
+}
+function drawCompanies() {
+  const known = new Set(COMPANIES.map(coKey));
+  COMPANIES.push(...[...PICKS.values()].filter(c => !known.has(coKey(c))).map(c => ({...c, group: MINE})));
+  const groups = Map.groupBy ? Map.groupBy(COMPANIES, c => c.group) : COMPANIES.reduce((m, c) => m.set(c.group, [...(m.get(c.group) || []), c]), new Map());
+  $("co-groups").innerHTML = [...groups].map(([g, list]) => `<details data-g="${esc(g)}"><summary><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2l4 4-4 4"/></svg><span>${esc(g)}</span><span class="count"></span></summary>
+    <div class="co-grid">${list.map(c => `<label class="check"><input type="checkbox" data-local data-co="${esc(coKey(c))}"><span>${esc(c.name)}${
+      FAILING.has(coKey(c)) ? '<br><span class="err">Couldn\'t be read</span>' : ""}</span></label>`).join("")}</div></details>`).join("");
+  $("co-search").placeholder = `Search ${COMPANIES.length} companies`;
+  searchCompanies(); showPicks();
+}
+function showPicks() {
+  $("co-count").textContent = `${PICKS.size} selected`;
+  $("co-clear").hidden = $("co-tags").hidden = !PICKS.size;
+  $("co-tags").innerHTML = [...PICKS].sort((a, b) => a[1].name.localeCompare(b[1].name))
+    .map(([k, c]) => `<button type="button" class="tag" data-rm="${esc(k)}" aria-label="Remove ${esc(c.name)}">${esc(c.name)}${X}</button>`).join("");
+  document.querySelectorAll("#co-groups details").forEach(d => {
+    const boxes = [...d.querySelectorAll("input")];
+    boxes.forEach(b => b.checked = PICKS.has(b.dataset.co));
+    const n = boxes.filter(b => b.checked).length;
+    d.querySelector(".count").textContent = n ? `${n} of ${boxes.length} selected` : boxes.length;
+  });
+  if (VIEW === "setup") nextLabel();
+  markDirty();
+}
+function searchCompanies() {
+  const q = $("co-search").value.trim().toLowerCase();
+  let hits = 0;
+  document.querySelectorAll("#co-groups details").forEach(d => {
+    let n = 0;
+    d.querySelectorAll("label").forEach(l => { const hit = l.textContent.toLowerCase().includes(q); l.hidden = !hit; n += hit; });
+    d.hidden = !n; d.open = q ? n > 0 : CO_OPEN.has(d.dataset.g); hits += n;
+  });
+  $("co-none").hidden = hits > 0 || !COMPANIES.length;
+  if (!hits) $("co-none").textContent = `No company called "${$("co-search").value.trim()}" in the list. Add it with a link below.`;
+  $("co-all").hidden = !!q; allLabel();
+}
+function allLabel() {
+  const all = document.querySelectorAll("#co-groups details"), open = CO_OPEN.size === all.length;
+  $("co-all").textContent = open ? "Hide all" : `Show all ${COMPANIES.length}`; $("co-all").setAttribute("aria-expanded", open);
+}
+$("co-search").addEventListener("input", searchCompanies);
+$("co-search").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });  // it must not save the form
+$("co-groups").addEventListener("click", e => {
+  const s = e.target.closest("summary"); if (!s || $("co-search").value.trim()) return;
+  const d = s.parentElement; d.open ? CO_OPEN.delete(d.dataset.g) : CO_OPEN.add(d.dataset.g); allLabel();  // open is still the old state here
+});
+$("co-all").addEventListener("click", () => {
+  const all = [...document.querySelectorAll("#co-groups details")];
+  CO_OPEN = CO_OPEN.size === all.length ? new Set() : new Set(all.map(d => d.dataset.g));
+  searchCompanies();
+});
+$("co-groups").addEventListener("change", e => {
+  const k = e.target.dataset.co, c = COMPANIES.find(c => coKey(c) === k); if (!c) return;
+  e.target.checked ? PICKS.set(k, {name: c.name, system: c.system, board: c.board}) : PICKS.delete(k);
+  showPicks();
+});
+$("co-tags").addEventListener("click", e => {
+  const b = e.target.closest("[data-rm]"); if (!b) return;
+  const i = [...$("co-tags").children].indexOf(b);
+  PICKS.delete(b.dataset.rm); showPicks();
+  ($("co-tags").children[i] || $("co-tags").lastElementChild || $("co-search")).focus();
+});
+$("co-clear").addEventListener("click", () => { PICKS.clear(); showPicks(); $("co-search").focus(); });
+async function addCompany() {
+  const msg = $("co-link-msg"), link = $("co-link").value.trim(); if (!link) return $("co-link").focus();
+  $("co-add").disabled = true; msg.className = "status"; msg.textContent = "Checking the company's job list…";
+  try {
+    const c = await api("/api/companies/add", {link});
+    PICKS.set(coKey(c), c); drawCompanies(); $("co-link").value = "";
+    msg.className = "status ok"; msg.textContent = `${c.name} added.` + (VIEW === "setup" ? "" : " Save settings to keep it.");
+  } catch (e) { msg.className = "status bad"; msg.textContent = e.message; }
+  finally { $("co-add").disabled = false; }
+}
+$("co-add").addEventListener("click", addCompany);
+$("co-link").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addCompany(); } });
+
+/* ---------- a schedule from before the 15-minute checks ---------- */
+async function loadSchedule() {
+  let s; try { s = await api("/api/schedule"); } catch (e) { return; }
+  document.querySelectorAll(".sched-old").forEach(b => b.hidden = !s.old || VIEW === "setup");  // setup installs the new one itself
+  document.querySelectorAll(".sched-old-text").forEach(x => x.textContent = `This computer still has the older schedule, which checks everything every ${s.minutes / 60} hours.`);
+}
+document.querySelectorAll(".sched-new").forEach(b => b.addEventListener("click", async () => {
+  const box = b.parentElement, msg = box.querySelector(".sched-msg");
+  b.disabled = true;
+  try { const r = await api("/api/schedule", {}); b.hidden = true; box.querySelector(".sched-old-text").textContent = r.message; msg.textContent = ""; }
+  catch (e) { msg.className = "status bad sched-msg"; msg.textContent = e.message; }
+  finally { b.disabled = false; }
+}));
+
 /* ---------- data folder ---------- */
 let PICKED = null;
 const folderStatus = (msg, ok) => { $("folder-status").textContent = msg; $("folder-status").className = "status " + (ok ? "ok" : "bad"); };
@@ -785,6 +934,7 @@ let STEP = 1, RUN_TIMER = null;
 const emailReady = () => !!(CFG && CFG.has_password && CFG.EMAIL_TO && CFG.EMAIL_FROM && CFG.SMTP_USER);
 async function enterSetup() {
   $("su-folder-slot").append($("folder-box"));
+  $("su-companies-slot").append($("companies-box"));
   await loadSettings();
   fillSetup();
 }
@@ -802,31 +952,34 @@ function fillSetup() {  // also after a folder switch: the new folder may hold a
   $("su-suggest").textContent = `Use ${CFG.suggested_folder.split(/[\\/]/).slice(-2).join("/")}`;
 }
 function showStep(n) {
-  STEP = Math.min(5, Math.max(1, n));
+  STEP = Math.min(6, Math.max(1, n));
   document.querySelectorAll("[data-step]").forEach(sec => sec.hidden = Number(sec.dataset.step) !== STEP);
-  $("su-count").textContent = `Step ${STEP} of 5`;
-  $("su-bar").style.width = `${STEP * 20}%`;
+  $("su-count").textContent = `Step ${STEP} of 6`;
+  $("su-bar").style.width = `${STEP / 6 * 100}%`;
   document.querySelector(".progress").setAttribute("aria-valuenow", STEP);
   $("su-back").hidden = STEP === 1;
-  $("su-next").hidden = STEP === 5;
-  $("su-next").textContent = STEP === 4 ? "Save and continue" : "Next";
+  $("su-next").hidden = STEP === 6;
+  nextLabel();
   document.querySelector(`[data-step="${STEP}"] h1`).focus();
 }
+const nextLabel = () => $("su-next").textContent = STEP === 5 ? "Save and continue" : STEP === 3 && !PICKS.size ? "Skip for now" : "Next";
 const goStep = n => { location.hash = "#setup/" + n; };
 $("su-back").addEventListener("click", () => goStep(STEP - 1));
 function fieldErr(id, msg) { $(id + "-err").textContent = msg || ""; $(id).setAttribute("aria-invalid", msg ? "true" : "false"); return !msg; }
 async function saving(fn) {
   $("su-next").disabled = true; const label = $("su-next").textContent; $("su-next").textContent = "Saving…";
-  try { return await fn(); } finally { $("su-next").disabled = false; $("su-next").textContent = label; }
+  try { return await fn(); } finally { $("su-next").disabled = false; if ($("su-next").textContent === "Saving…") $("su-next").textContent = label; }
 }
 let SCHED_SEEN = false;
 $("su-next").addEventListener("click", async () => {
   $("su-error").textContent = "";
   try {
     if (STEP === 2 && !(await saveJob())) return;
-    if (STEP === 3) { const ok = await saveEmail(true); if (ok === "skip") return $("su-skip-dialog").showModal(); if (!ok) return; }
-    if (STEP === 4 && !SCHED_SEEN) {
-      const r = await saving(() => api("/api/config", {SCHEDULE_PLATFORM: CFG.this_platform, SCHEDULE_HOURS: Number($("su-hours").value)}));
+    if (STEP > 1 && !CFG?.profile) throw new Error("Your settings haven't loaded yet. Reload this page and try again.");  // else this would save blanks over them
+    if (STEP === 3) await saving(async () => { CFG = await api("/api/config", {profile: {target_companies: [...PICKS.values()]}}); });
+    if (STEP === 4) { const ok = await saveEmail(true); if (ok === "skip") return $("su-skip-dialog").showModal(); if (!ok) return; }
+    if (STEP === 5 && !SCHED_SEEN) {
+      const r = await saving(() => api("/api/config", {SCHEDULE_PLATFORM: CFG.this_platform, SCHEDULE_HOURS: Number($("su-hours").value), SCHEDULE_UPGRADE: true}));
       CFG = r;
       const msg = r.schedule_message || "";
       if (/^(Settings saved, but|Schedule saved for)/.test(msg)) {  // not applied: say so before moving on
@@ -895,7 +1048,7 @@ $("su-test").addEventListener("click", async () => {
 });
 $("su-skip").addEventListener("click", () => $("su-skip-dialog").showModal());
 $("su-skip-back").addEventListener("click", () => $("su-skip-dialog").close());
-$("su-skip-yes").addEventListener("click", () => { $("su-skip-dialog").close(); goStep(4); });
+$("su-skip-yes").addEventListener("click", () => { $("su-skip-dialog").close(); goStep(5); });
 $("su-run").addEventListener("click", async () => {
   $("su-run").disabled = true; $("su-result").textContent = ""; $("su-live").hidden = false;
   $("su-live").innerHTML = "<li>Starting…</li>";
@@ -911,7 +1064,7 @@ $("su-run").addEventListener("click", async () => {
     $("su-run").textContent = "Find jobs again"; $("su-run").disabled = false;
     const r = st.run;
     if (!r) {
-      $("su-result").textContent = `The check stopped before finishing. Details are in logs/collector.log in ${CFG.job_folder}.`;
+      $("su-result").textContent = st.quick ? "A quick check of your companies was running, so this one didn't start. Click the button again." : `The check stopped before finishing. Details are in logs/collector.log in ${CFG.job_folder}.`;
       return;
     }
     $("su-result").textContent = `Done: ${r.new_jobs ?? 0} new jobs found, ${r.passed_filters ?? 0} match your settings` +
