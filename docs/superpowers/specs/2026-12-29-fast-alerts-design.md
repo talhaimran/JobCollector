@@ -71,7 +71,9 @@ newest first, and opens only new jobs that pass the filters. Workday gives rough
 new when it hasn't been seen before; the first check of a newly ticked company emails only jobs posted today or yesterday.
 A profile entry looks like `Manulife | workday | manulife.wd3/MFCJH_Jobs`.
 
-Checked on 2026-12-29: Manulife, Sun Life and Intact answer. Canada Life, Equitable, Definity, Co-operators, GreenShield and
+Some lists only say "12 Locations"; for those, open the job to see whether Canada is one of them before filtering.
+
+Checked on 2026-12-29: Manulife, Sun Life, Intact and Harris Computer (`harriscomputer.wd3/1`) answer. Canada Life, Equitable, Definity, Co-operators, GreenShield and
 TELUS Health didn't at the addresses tried; their real systems still need finding.
 
 ### LinkedIn
@@ -103,6 +105,6 @@ Also readable, with jobs in Canada: 1Password, Achievers, Affirm, Auvik, Coinbas
 Jobber, League, Miovision, Neo Financial, PointClickCare, Samsara, Tailscale, Thinkific, Trulioo, Waabi, Wealthsimple.
 
 Added after checking more employers, insurance and health first: PolicyMe, Zensurance, Alan, Felix Health, Maple, Absorb
-Software, Capco, Jobgether (reposts other companies' jobs). With Workday: Manulife, Sun Life, Intact.
+Software, Capco, Jobgether (reposts other companies' jobs). With Workday: Manulife, Sun Life, Intact, Harris Computer.
 
 Readable but with no Canadian jobs that day, so left out: KOHO, Mistplay, Super.com.
