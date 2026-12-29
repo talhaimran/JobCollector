@@ -43,14 +43,22 @@ appears, are supported but nobody can set them up from the page, and none are se
 
 ### Companies to watch (settings page, and a setup step that can be skipped)
 
-    Companies to watch                      [ Search companies      ]
-    Checked every 15 minutes. You still only get jobs that match your settings.
-    [x] Appspace        [x] Bankjoy        [ ] Affirm
-    [x] Dropbox         [x] Masabi         [ ] Stripe
-    12 selected                       [Select suggested]  [Clear]
-    Not listed? Paste a link to its careers page: [               ] [Add]
+    Companies to watch
+    Checked every 15 minutes. Only jobs that match your settings are emailed.
+    [ Search 52 companies                                        ]
+    2 selected  Clear                                 Show all 52
+    (Manulife x) (OpenText x)
+    v Insurance and health                       1 of 11 selected
+        [ ] Alan          [ ] Felix Health   [ ] Intact
+        [x] Manulife      ...
+    > Software                                   1 of 21 selected
+    > Banking and payments                                      9
+    Not listed?  [ Paste a link to its careers page      ] [Add]
 
-- The list ships in `collector/companies.json` (name, system, board) and grows with releases. Every entry is checked against
+- Two ways in: search by name, or browse. Groups open with a chevron, and "Show all" opens every group at once.
+- Searching opens only the groups with a match. Ticks stay when the search changes, and selected companies show as removable
+  tags at the top.
+- The list ships in `collector/companies.json` (name, group, system, board) and grows with releases. Every entry is checked against
   the live feed before it goes in.
 - Ticks are saved in the profile's existing `Target companies` line, so hand-edited entries keep working and show as ticked.
 - Adding by link accepts Greenhouse, Lever, Ashby, Workday and Dayforce addresses, checks the feed works, and otherwise says that the company's
