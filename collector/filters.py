@@ -24,6 +24,13 @@ COUNTRIES = {"can": "canada", "gbr": "united kingdom", "irl": "ireland", "ind": 
              "netherlands": "netherlands", "spain": "spain", "poland": "poland", "mexico": "mexico",
              "brazil": "brazil", "australia": "australia", "philippines": "philippines",
              "singapore": "singapore", "emea": "emea", "europe": "europe", "latam": "latam", "apac": "apac"}
+COUNTRIES |= {c: c for c in (  # not Georgia: it is a US state here
+    "argentina", "austria", "bangladesh", "belgium", "bulgaria", "chile", "china", "colombia", "costa rica", "croatia", "cyprus",
+    "czech republic", "czechia", "denmark", "egypt", "estonia", "finland", "greece", "hong kong", "hungary", "indonesia", "israel",
+    "italy", "japan", "kenya", "latvia", "lithuania", "luxembourg", "malaysia", "malta", "morocco", "new zealand", "nigeria",
+    "norway", "pakistan", "peru", "portugal", "romania", "saudi arabia", "serbia", "slovakia", "slovenia", "south africa",
+    "south korea", "sri lanka", "sweden", "switzerland", "taiwan", "thailand", "turkey", "ukraine", "united arab emirates",
+    "uruguay", "vietnam")}
 
 
 def _tokens(location: str) -> list[str]:
@@ -109,9 +116,9 @@ def check(job: dict, s: Settings) -> tuple[bool, str | None]:
     if s.work_model and model != "unknown" and model not in {_norm_model(m) for m in s.work_model}:
         return False, f"work model {model} not wanted"
     if model == "remote":
-        country = detect_country(loc)
-        if s.remote_in and country and country not in {r.lower() for r in s.remote_in}:
-            return False, f"remote restricted to {country}"
+        countries = [c for part in (loc or "").split("/") if (c := detect_country(part))]
+        if s.remote_in and countries and not {r.lower() for r in s.remote_in} & set(countries):
+            return False, f"remote restricted to {countries[0]}"
     elif s.locations and not location_matches(loc, s.locations):
         return False, f"location not matched ({model}): {loc}"
 

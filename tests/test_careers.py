@@ -6,7 +6,7 @@ import pytest
 
 from collector import db, filters
 from collector.settings import Settings, TargetCompany
-from collector.sources import companies
+from collector.sources import companies, workday
 from tests.test_companies import NOW, Resp, Site, client
 
 
@@ -64,7 +64,8 @@ def test_workday_first_check_takes_today_and_yesterday_only(conn, s):
 def test_workday_reads_on_while_pages_bring_new_jobs_then_one_page_is_enough(conn, s):
     pages = [[wd_item(i, "Actuary") for i in range(20)], [*(wd_item(i, "Actuary") for i in range(20, 25)), wd_item(26, posted="Posted 9 Days Ago")]]
     site = wd_site(*pages)
-    jobs = check(conn, s, WD, site)
+    jobs, state = companies.check(conn, s, WD, NOW, client(site))
+    db.kv_set(conn, companies.key(WD), json.dumps(state))
     assert len(jobs) == 25
     for j in jobs:
         db.insert_job(conn, j)
@@ -159,3 +160,45 @@ def test_country_next_to_the_word_remote(place, country):
 def test_virtual_job_in_another_country_is_rejected(s):
     ok, why = filters.check({"title": "Project Manager", "work_model": "remote", "location": "Virtual, IND"}, s)
     assert not ok and "india" in why
+
+
+def test_workday_finds_new_jobs_below_a_block_of_pinned_ones(conn, s):
+    """RBC, TD and others list featured jobs first, then everything else newest first."""
+    pinned = [wd_item(i, "Actuary", f"Posted {8 + i} Days Ago") for i in range(25)]
+    rest = [wd_item(100 + i, "Actuary", f"Posted {5 + i // 20} Days Ago") for i in range(100)]
+    site = wd_site()
+    site.pages[f"{WD_API}/jobs"] = lambda json, **kw: Resp({"jobPostings": (pinned + rest)[json["offset"]:][:20]})
+    def look(minutes):
+        at = NOW + timedelta(minutes=minutes)
+        jobs, state = companies.check(conn, s, WD, at, client(site))
+        for j in jobs:
+            db.insert_job(conn, j)
+        db.kv_set(conn, companies.key(WD), json.dumps(state))
+        return [j["source_job_id"].split("JR")[1] for j in jobs]
+    assert look(0) == []
+    site.calls.clear()
+    rest.insert(0, wd_item(30))
+    assert look(15) == ["30"]
+    del pinned[:4]  # a few pins come and go during the day
+    rest.insert(0, wd_item(31))
+    assert look(30) == ["31"]
+    assert sum(c[1].endswith("/jobs") for c in site.calls) <= 6  # not the whole list each time
+    pinned.insert(0, wd_item(32))
+    assert look(60 * 24) == ["32"]  # a new job that is itself pinned: found by the daily look at the whole top
+
+
+@pytest.mark.parametrize("days_ago, pins", [
+    ([1, 5, 6, 9, 9], 0),                   # plain newest first
+    ([8, 12, 30, 30, 0, 1, 5], 4),          # RBC: pins, then today's
+    ([1, 1, 6, 15, 30, 1, 1, 5], 5),        # TD: a pinned job can be as new as the rest
+    ([1, 4, 8, 15, 20, 17, 18], 0),         # dates can wobble deep in the list; the newest are on top
+    ([None, 3, None, 5], 0), ([], 0)])
+def test_workday_where_the_pins_end(days_ago, pins):
+    dates = [None if d is None else (NOW - timedelta(days=d)).date().isoformat() for d in days_ago]
+    assert workday._pins(dates) == pins
+
+
+def test_workday_still_reads_the_top_when_there_are_pins(conn, s):
+    db.kv_set(conn, companies.key(WD), json.dumps({"top_read": NOW.date().isoformat(), "pins": 60}))
+    site = wd_site([wd_item(1)])
+    assert len(check(conn, s, WD, site)) == 1
