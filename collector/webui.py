@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from dotenv import dotenv_values
 
-from . import config, db, emailer, filters, folder, prescore, schedule, settings, update
+from . import config, db, emailer, filters, folder, normalize, prescore, schedule, settings, update
 
 log = logging.getLogger(__name__)
 ENV_PATH = config.ROOT / ".env"
@@ -38,7 +38,7 @@ CHOICES = {"work_model": ["Remote", "Hybrid", "On-site"], "employment_type": ["F
 SECTION = "## Job Search Settings\n"
 JOB_FIELDS = ("id, source, title, company, location, work_model, employment_type, posted_at, found_at, "
               "filter_passed, filter_reason, prescore_total, prescore_keywords, prescore_title, score_partial, "
-              "matched_keywords, duplicate_of, emailed_at, url, run_id")
+              "matched_keywords, duplicate_of, emailed_at, url, run_id, description IS NOT NULL AS description")
 
 
 # --- file writers -----------------------------------------------------------
@@ -222,7 +222,11 @@ def query_jobs(conn, start=None, end=None, field="found"):
     if end:
         where.append(f"{col} <= ?"); args.append(end)
     sql = f"SELECT {JOB_FIELDS} FROM jobs {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY found_at DESC, id DESC"
-    return [dict(r) for r in conn.execute(sql, args)]
+    rows = [dict(r) for r in conn.execute(sql, args)]
+    for r in rows:
+        r["remote_unconfirmed"] = normalize.remote_unconfirmed(r)
+        del r["description"]  # only whether there is one; the text comes with /api/jobs/<id>
+    return rows
 
 
 def preview(conn, body: dict, start=None, end=None):

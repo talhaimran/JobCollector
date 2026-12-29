@@ -157,3 +157,59 @@ def test_remote_search_label_comes_from_the_job_page_not_the_filter(text, model)
     client = linkedin.Client(10, lambda url, params=None, **kw: Resp(_page(text), url=url), lambda _: None)
     d = linkedin._detail(client, f"{linkedin.BASE}/jobs/view/1", "Scrum Master II", "Toronto, Ontario, Canada")
     assert d["work_model"] == model
+
+
+# --- light checks (LINKEDIN_LIGHT) ------------------------------------------------
+MIN = timedelta(minutes=1)
+
+
+@pytest.fixture
+def light(monkeypatch):
+    monkeypatch.setattr(config, "LINKEDIN_LIGHT", True)
+
+
+def test_light_check_is_one_search_for_all_titles_and_two_job_pages(conn, s, light):
+    s.target_titles = ["Project Manager", "Senior Project Manager", "Scrum Master"]
+    fake = FakeLinkedIn()
+    out = run(conn, s, fake)
+    assert [c[0] == linkedin.SEARCH for c in fake.calls] == [True, False, False]
+    p = fake.calls[0][1]
+    assert p["keywords"] == '"Project Manager" OR "Scrum Master"' and p["sortBy"] == "DD" and p["start"] == 0
+    assert len(out["jobs"]) == 10 and sum(1 for j in out["jobs"] if j.get("description")) == 2
+
+
+def test_light_checks_take_turns_between_places_every_30_minutes(conn, s, light):
+    places = []
+    for i in range(4):
+        fake = FakeLinkedIn()
+        assert not run(conn, s, fake, NOW + i * 30 * MIN)["skipped"]
+        assert run(conn, s, fake, NOW + (i * 30 + 15) * MIN)["skipped"]
+        places.append(fake.calls[0][1]["location"])
+    assert places == ["Kitchener ON", "Canada"] * 2
+
+
+def test_light_wait_doubles_after_a_block_and_halves_after_a_clean_check(conn, s, light):
+    at, waits = NOW, []
+    for block in (0, 0, 0, 0, None, None, None, None):
+        assert not run(conn, s, FakeLinkedIn(block_after=block), at)["skipped"]
+        waits.append(int(db.kv_get(conn, "linkedin_wait")))
+        assert run(conn, s, FakeLinkedIn(), at + (waits[-1] - 6) * MIN)["skipped"]
+        at += waits[-1] * MIN
+    assert waits == [60, 120, 240, 240, 120, 60, 30, 30]
+
+
+def test_light_block_on_a_job_page_keeps_the_jobs_and_slows_down(conn, s, light):
+    out = run(conn, s, FakeLinkedIn(block_after=1))
+    assert len(out["jobs"]) == 10 and "blocked" in out["errors"][0] and "1 h" in out["errors"][0]
+    assert db.kv_get(conn, "linkedin_wait") == "60"
+
+
+def test_light_spare_job_pages_go_to_saved_jobs_without_a_description(conn, s, light):
+    run(conn, s, FakeLinkedIn())
+    db.insert_job(conn, {"source": "linkedin", "source_job_id": "li-1", "url": "https://www.linkedin.com/jobs/view/1",
+                         "title": "Project Manager", "found_at": "x", "filter_passed": 1, "score_partial": 1})
+    for i in (*range(4000, 4010),):
+        db.insert_job(conn, {"source": "linkedin", "source_job_id": f"li-{i}", "url": f"https://www.linkedin.com/jobs/view/{i}",
+                             "title": "x", "found_at": "x", "filter_passed": 0})
+    out = run(conn, s, FakeLinkedIn(), NOW + 30 * MIN)
+    assert out["jobs"] == [] and "Jira" in out["refreshed"][1]["description"]

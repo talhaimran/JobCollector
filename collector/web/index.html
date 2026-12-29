@@ -550,7 +550,7 @@ function render(keepPage) {
         ${kws.length ? `<div class="kw">${esc(kws.join(", "))}</div>` : ""}
         <button class="more" data-id="${j.id}" aria-expanded="false">description</button></td>
       <td>${esc(j.location)}</td>
-      <td class="mono">${esc(j.work_model)}</td>
+      <td class="mono">${j.remote_unconfirmed ? '<span class="pill dup" title="LinkedIn listed it as remote, but its job page wasn\'t read">remote, not confirmed</span>' : esc(j.work_model)}</td>
       <td class="mono">${esc(j.source)}</td>
       <td class="mono">${esc(j.posted_at || "–")}</td>
       <td class="mono">${esc(localTime(j.found_at))}</td>

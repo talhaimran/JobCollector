@@ -53,6 +53,10 @@ MAX_SITE_ERRORS = 3          # consecutive errors before a site is skipped for t
 # --- LinkedIn (own client, see sources/linkedin.py) -------------------------
 LINKEDIN_MIN_HOURS = float(os.getenv("LINKEDIN_MIN_HOURS", "4"))       # at most one sweep this often
 LINKEDIN_REQUEST_BUDGET = int(os.getenv("LINKEDIN_REQUEST_BUDGET", "40"))  # search pages + job pages per sweep
+# Trial: small checks far more often instead of one big sweep. See light checks in sources/linkedin.py
+LINKEDIN_LIGHT = os.getenv("LINKEDIN_LIGHT", "false").lower() == "true"
+LINKEDIN_LIGHT_WAIT = (30, 240)  # minutes between checks: the usual, and the longest after blocks
+LINKEDIN_LIGHT_BUDGET = 3        # one search page + two job pages
 LINKEDIN_MAX_PAGES = 5           # 10 jobs per page
 LINKEDIN_DELAY_SECONDS = (5, 12)
 LINKEDIN_DESCRIPTION_TRIES = 3   # give up on a job page after this many failed sweeps

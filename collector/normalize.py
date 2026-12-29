@@ -205,6 +205,12 @@ def feed_timestamp(j: dict) -> str | None:
     return max(stamps, key=parse_dt) if stamps else None
 
 
+def remote_unconfirmed(job: dict) -> bool:
+    """"Remote" that rests only on LinkedIn's signed-out remote filter, which returns on-site jobs too."""
+    return (job.get("source") == "linkedin" and job.get("work_model") == "remote" and not job.get("description")
+            and detect_work_model(job.get("title"), job.get("location")) != "remote")
+
+
 def is_due(last: str | None, minutes: float, now: datetime) -> bool:
     """Has `minutes` passed since `last`? Five minutes early counts (ticks aren't exact), and so does a `last` in the
     future: the computer's clock moved back."""
