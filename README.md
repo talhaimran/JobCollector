@@ -193,7 +193,7 @@ Search wide, accept narrowly. Jobs from inside the radius but outside your accep
 
 ### Timing
 
-The scheduled job wakes every 15 minutes and checks only what is due: companies you watch every time, the job boards every `SCHEDULE_HOURS`, LinkedIn by its own wait. If nothing is due it stops at once and leaves no run record. **Find jobs now** and `collector run` check everything, except that LinkedIn keeps its own wait. The computer must be on and awake; after sleep, the next check covers everything that is due.
+The scheduled job wakes every 15 minutes and checks only what is due: companies you watch every time, the job boards every `SCHEDULE_HOURS`, LinkedIn by its own wait. If nothing is due it stops at once and leaves no run record. An email that couldn't be sent goes out at the next check. After you change titles or filters, jobs found in the last 3 days that the old ones rejected are checked again, and new matches are emailed. **Find jobs now** and `collector run` check everything, except that LinkedIn keeps its own wait. The computer must be on and awake; after sleep, the next check covers everything that is due.
 
 Updating from version 0.2 or older? Your schedule keeps its old timing until you click **Turn on 15-minute checks** in Settings (or run `collector schedule install`).
 
@@ -210,6 +210,7 @@ Pick them in **Settings → Companies**. The list ships in `collector/companies.
 
 - Job pages are opened only for new jobs whose title fits.
 - A company's first check covers today and yesterday. After that, each check reaches back to the last one that worked, up to 3 days.
+- A job page that can't be read is tried again, less and less often, for 3 days. The job is scored and emailed when it can.
 - A company site that refuses requests is asked less often: after 30 minutes, 1 hour, 2, then every 4.
 - Every job a company lists counts as new, even with the same title as an earlier one. A copy on another site isn't emailed twice.
 - A company that fails three times in a row shows **Couldn't be read** in the list. The others carry on.

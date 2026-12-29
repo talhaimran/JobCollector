@@ -26,16 +26,24 @@ class JsonClient:
         return r
 
 
+OFFLINE = (requests.ConnectionError, requests.Timeout)
+PAGE_ERRORS = (requests.RequestException, ValueError, KeyError, TypeError, AttributeError)
+
+
+def http_status(e) -> int | None:
+    return getattr(getattr(e, "response", None), "status_code", None)
+
+
 def open_page(state, key, fetch, fallback) -> dict | None:
     """The job from its own page. One bad page mustn't stop the company's other jobs: None means leave the job for the next
-    check, and after three tries, or when the page is gone, it is the fallback. Being offline or told to slow down raises."""
+    check, and after three tries, or when the page is gone, it is the fallback (see companies.missing_descriptions). Being offline or told to slow down raises."""
     unread = state.setdefault("unread", {})
     try:
         job = fetch()
-    except (requests.ConnectionError, requests.Timeout):
+    except OFFLINE:
         raise
-    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
-        status = getattr(getattr(e, "response", None), "status_code", None)
+    except PAGE_ERRORS as e:
+        status = http_status(e)
         if status == 429:
             raise
         unread[key] = unread.get(key, 0) + 1
@@ -47,17 +55,18 @@ def open_page(state, key, fetch, fallback) -> dict | None:
     return job
 
 
-def newest_first(conn, s, state, since, page, brief, full) -> list[dict]:
+def newest_first(conn, s, state, since, page, brief, detail=None) -> list[dict]:
     """New jobs from a careers site that lists its newest first, one page at a time. It stops at the first page with nothing
-    new. page(n) -> raw jobs; brief(raw) -> job; full(raw, job) -> job with its description, for titles that fit."""
+    new. page(n) -> raw jobs; brief(raw) -> job; detail(job) -> its fields from its own page, for
+    titles that fit."""
     since, jobs = since.replace(hour=0, minute=0, second=0, microsecond=0), {}  # some sites give only a date
     for n in range(config.COMPANY_MAX_PAGES):
         found = [(raw, brief(raw)) for raw in page(n)]
         new = [(raw, j) for raw, j in found if (not j["posted_at"] or parse_dt(j["posted_at"]) >= since)
                and j["source_job_id"] not in jobs and not db.seen(conn, j["source"], j["source_job_id"], j["url"])]
-        for raw, j in new:
-            jobs[j["source_job_id"]] = j if filters.title_reason(j, s) else open_page(
-                state, j["source_job_id"], lambda: full(raw, j), j)
+        for _, j in new:
+            jobs[j["source_job_id"]] = j if not detail or filters.title_reason(j, s) else open_page(
+                state, j["source_job_id"], lambda: {**j, **detail(j)}, j)
         dates = {j["posted_at"] for _, j in found}
         # a whole page from one day, with no times: a new job may still sit behind it
         same_day = len(dates) == 1 and len(day := dates.pop() or "") == 10 and parse_dt(day) >= since

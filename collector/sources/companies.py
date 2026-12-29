@@ -5,6 +5,7 @@ fetch(conn, s, company, state, since, now, client) -> jobs. `state` is the compa
 kv table: etag, ok_at (last good check), fails (failures in a row),
 retry_at (don't ask before then) and unread (job pages that failed, with the tries so far). A reader raises on any error."""
 import json
+import logging
 import re
 from datetime import timedelta
 from pathlib import Path
@@ -12,12 +13,14 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import requests
 
-from .. import config, db
-from ..normalize import parse_dt
+from .. import config, db, filters
+from ..normalize import is_due, parse_dt
 from ..settings import TargetCompany, valid_board
-from . import JsonClient, dayforce, feeds, phenom, workday
+from . import OFFLINE, PAGE_ERRORS, JsonClient, http_status, dayforce, feeds, phenom, workday
 
 READERS = {"greenhouse": feeds, "lever": feeds, "ashby": feeds, "workday": workday, "dayforce": dayforce, "phenom": phenom}
+DETAILS = {"greenhouse": feeds.detail, "workday": workday.detail, "phenom": phenom.detail}  # the others' lists have it all
+log = logging.getLogger(__name__)
 LIST_PATH = Path(__file__).parent.parent / "companies.json"
 
 
@@ -48,11 +51,38 @@ def check(conn, s, c, now, client=None) -> tuple[list[dict], dict]:
     return jobs, {**state, "ok_at": now.isoformat(), "fails": 0, "retry_at": None}
 
 
+def missing_descriptions(conn, s, c, now, client=None) -> dict:
+    """{job id: fields from its page} for this company's saved jobs that fit by title but have no description: the page failed,
+    or the title didn't fit back then. Asked after 0, 30, 90, 210... minutes, for as long as the job is recent."""
+    out = {}
+    if c.system not in DETAILS:
+        return out
+    since = (now - timedelta(hours=config.SECOND_CHANCE_HOURS)).isoformat()
+    for row in conn.execute("SELECT * FROM jobs WHERE source = ? AND company = ? AND description IS NULL AND duplicate_of IS NULL "
+                            "AND emailed_at IS NULL AND description_tries < 20 AND datetime(found_at) >= datetime(?) ORDER BY id",
+                            (c.system, c.name, since)).fetchall():
+        tries = row["description_tries"]
+        if filters.title_reason(dict(row), s) or not is_due(row["found_at"], 30 * (2 ** tries - 1), now):
+            continue
+        client = client or JsonClient()
+        try:
+            out[row["id"]] = {k: v for k, v in DETAILS[c.system](client, c, s, dict(row)).items() if v is not None}
+        except OFFLINE:
+            raise
+        except PAGE_ERRORS as e:
+            if http_status(e) == 429:
+                raise
+            log.warning("job page %s: %s: %s", row["url"], type(e).__name__, str(e)[:150])
+            tries = 99 if http_status(e) in (404, 410) else tries
+        db.update_job(conn, row["id"], {"description_tries": tries + 1})
+    return out
+
+
 def after_failure(conn, c, now, error) -> dict:
     """A site that says no is asked half as often each time: after 30 minutes, 1 hour, 2, then every 4."""
     state = _state(conn, c)
     fails = state.get("fails", 0) + 1
-    blocked = getattr(getattr(error, "response", None), "status_code", None) in (403, 429)
+    blocked = http_status(error) in (403, 429)
     retry_at = (now + timedelta(minutes=min(15 * 2 ** min(fails, 4), 240))).isoformat() if blocked else None
     return {**state, "fails": fails, "retry_at": retry_at}
 

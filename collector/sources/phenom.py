@@ -20,17 +20,23 @@ def listing(client, c, page=0) -> list[dict]:
     return page_data(r.text)["eagerLoadRefineSearch"]["data"]["jobs"]
 
 
+def _model(title, where, desc=None) -> str:
+    return normalize.detect_work_model(title, where, desc, is_remote=(where or "").startswith("Virtual"))
+
+
+def detail(client, c, s, job) -> dict:
+    page = page_data(client.request("GET", job["url"]).text)
+    desc = normalize.html_to_text(page["jobDetail"]["data"]["job"].get("description"))
+    return {"description": desc, "work_model": _model(job["title"], job["location"], desc)}
+
+
 def fetch(conn, s, c, state, since, now, client) -> list[dict]:
-    def job(raw, desc=None):
+    def brief(raw):
         title, where = raw.get("title"), filters.best_location(raw.get("multi_location") or [raw.get("location") or ""], s)
         posted = raw.get("postedDate")  # 2026-12-29T09:09:20.000+0000, always UTC
         return normalize._job(source="phenom", source_job_id=f"{c.board.split('/')[0]}:{raw['jobSeqNo']}", title=title,
-                              url=f"https://{c.board}/job/{raw['jobSeqNo']}", company=c.name, location=where, description=desc,
-                              work_model=normalize.detect_work_model(title, where, desc, is_remote=(where or "").startswith("Virtual")),
-                              employment_type=normalize.norm_employment(raw.get("type")), posted_at=posted and f"{posted[:19]}+00:00")
+                              url=f"https://{c.board}/job/{raw['jobSeqNo']}", company=c.name, location=where,
+                              work_model=_model(title, where), employment_type=normalize.norm_employment(raw.get("type")),
+                              posted_at=posted and f"{posted[:19]}+00:00")
 
-    def full(raw, _):
-        detail = page_data(client.request("GET", f"https://{c.board}/job/{raw['jobSeqNo']}").text)
-        return job(raw, normalize.html_to_text(detail["jobDetail"]["data"]["job"].get("description")))
-
-    return newest_first(conn, s, state, since, lambda n: listing(client, c, n), job, full)
+    return newest_first(conn, s, state, since, lambda n: listing(client, c, n), brief, lambda j: detail(client, c, s, j))

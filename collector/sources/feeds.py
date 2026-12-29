@@ -30,6 +30,13 @@ def listing(client, c, etag=None):
     return data if c.system == "lever" else data["jobs"], r.headers.get("ETag")
 
 
+def detail(client, c, s, job) -> dict:
+    """Greenhouse only: the others' lists have the descriptions."""
+    url = f"{URLS['greenhouse'].format(board=quote(c.board))}/{job['source_job_id']}"
+    desc = normalize.html_to_text(client.request("GET", url).json()["content"])
+    return {"description": desc, "work_model": normalize.detect_work_model(job["title"], job["location"], desc)}
+
+
 def fetch(conn, s, c, state, since, now, client) -> list[dict]:
     raw, etag = listing(client, c, state.get("etag"))
     jobs = []
@@ -37,9 +44,7 @@ def fetch(conn, s, c, state, since, now, client) -> list[dict]:
         job = NORMALIZERS[c.system](j, c.name)
         if c.system == "greenhouse" and not filters.title_reason(job, s) \
                 and not db.seen(conn, job["source"], job["source_job_id"], job["url"]):
-            url = f"{URLS['greenhouse'].format(board=quote(c.board))}/{j['id']}"
-            job = open_page(state, job["source_job_id"], lambda: NORMALIZERS[c.system](
-                {**j, "content": client.request("GET", url).json()["content"]}, c.name), job)
+            job = open_page(state, job["source_job_id"], lambda: {**job, **detail(client, c, s, job)}, job)
         jobs.append(job)
     if None not in jobs:  # a job left for next time needs the full list again
         state["etag"] = etag

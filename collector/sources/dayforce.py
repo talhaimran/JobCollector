@@ -31,4 +31,4 @@ def fetch(conn, s, c, state, since, now, client) -> list[dict]:
                               work_model=normalize.detect_work_model(title, where, desc, is_remote=raw.get("hasVirtualLocation")),
                               posted_at=raw.get("postingStartTimestampUTC"))
 
-    return newest_first(conn, s, state, since, page, job, lambda raw, j: j)
+    return newest_first(conn, s, state, since, page, job)

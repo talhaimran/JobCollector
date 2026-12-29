@@ -81,7 +81,8 @@ def test_a_skipped_job_is_not_hidden_by_an_unchanged_list(conn, s):
 def tick(conn, s, site, at=NOW, only_due=True):
     return pipeline.run(s=s, conn=conn, now=at, only_due=only_due, boards={}, fetch_jobspy=lambda s: ([], {}, {}),
                         fetch_linkedin=lambda conn, s: {"jobs": [], "refreshed": {}, "found": 0, "errors": [], "skipped": "x"},
-                        fetch_company=lambda conn, s, c, now: companies.check(conn, s, c, now, client(site)), send=lambda *a: None)
+                        fetch_company=lambda conn, s, c, now: companies.check(conn, s, c, now, client(site)), send=lambda *a: None,
+                        fetch_missing=lambda conn, s, c, now: companies.missing_descriptions(conn, s, c, now, client(site)))
 
 
 def test_a_blocked_company_is_asked_less_and_less_often(conn, s, monkeypatch):
