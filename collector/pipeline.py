@@ -116,17 +116,19 @@ def process(conn, s, jobs, run_id):
 
 
 def _reconsider(conn, s, job_id, fields) -> dict | None:
-    """Filter and score a saved job again, with any new fields. Returns it if it should now be emailed."""
+    """Filter and score a saved job again, with any new fields. Returns it if it should now be emailed and wasn't already
+    waiting to be; one that was waiting is dropped if it no longer fits."""
     row = {**dict(conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()), **fields}
     row.update(_scored(row, s))
-    send = row["emailed_at"] is None and not row["send_pending"] and emailable(row, s)
+    fits = row["emailed_at"] is None and emailable(row, s)
+    send = fits and not row["send_pending"]
     if send and row["source"] in COMPANY_SOURCES:
         row["fingerprint"] = fingerprint(row["company"], row["title"], row["location"])  # the job page may name the city
         row["duplicate_of"] = db.emailed_elsewhere(conn, row["fingerprint"], row["source"], REPOST_DAYS)
         send = row["duplicate_of"] is None
         if send:
             db.supersede(conn, row["fingerprint"], row["source"], job_id)
-    row["send_pending"] = int(send or bool(row["send_pending"]))
+    row["send_pending"] = int(send or (fits and bool(row["send_pending"])))
     db.update_job(conn, job_id, {k: row[k] for k in (*fields, "filter_passed", "filter_reason", "score_partial", "prescore_total",
                                                        "prescore_keywords", "prescore_title", "matched_keywords", "fingerprint",
                                                        "duplicate_of", "send_pending")})
@@ -142,19 +144,20 @@ def refresh(conn, s, refreshed: dict) -> list[dict]:
 
 def _matching(s) -> str:
     """The settings that decide what is a match, to notice when they change. The cutoff comes first: see recheck()."""
-    return json.dumps([s.email_cutoff, prescore.params(), *(getattr(s, a) for a in (
+    return json.dumps([s.email_cutoff, prescore.params(), config.SEND_PARTIAL_SCORES, *(getattr(s, a) for a in (
         "must_have", "target_titles", "exclude_titles", "locations", "remote_in", "work_model", "employment_type",
         "salary_floor", "dealbreakers", "excluded_companies"))])
 
 
 def recheck(conn, s, now, was: str | None) -> list[dict]:
     """The settings changed (`was`: the old ones; None on the first run after updating the app). Recently found jobs that the
-    old ones rejected, or scored below the old cutoff, get another go. Jobs unsent for another reason stay that way."""
+    old ones rejected, or scored below the old cutoff, get another go. Matches still waiting for their email are judged again,
+    however old. Jobs unsent for another reason stay that way."""
     since = (now - timedelta(hours=config.SECOND_CHANCE_HOURS)).isoformat()
     old_cutoff = json.loads(was)[0] if was else None  # no cutoff: comparing with NULL below matches nothing
     ids = [r["id"] for r in conn.execute(
-        "SELECT id FROM jobs WHERE (filter_passed = 0 OR (NOT score_partial AND prescore_total < ?)) AND duplicate_of IS NULL "
-        "AND emailed_at IS NULL AND datetime(found_at) >= datetime(?) ORDER BY id", (old_cutoff, since))]
+        "SELECT id FROM jobs WHERE send_pending OR ((filter_passed = 0 OR (NOT score_partial AND prescore_total < ?)) "
+        "AND duplicate_of IS NULL AND emailed_at IS NULL AND datetime(found_at) >= datetime(?)) ORDER BY id", (old_cutoff, since))]
     return [r for r in (_reconsider(conn, s, i, {}) for i in ids) if r]
 
 

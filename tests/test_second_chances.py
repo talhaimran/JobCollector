@@ -99,6 +99,19 @@ def test_dry_run_shows_only_its_own_jobs_and_sends_nothing_later(conn, s, mail):
     assert tick(conn, s, acme(gh_job(1)), mail, 15)["emailed"] == 0 and mail == []
 
 
+@pytest.mark.parametrize("change, sent", [
+    (dict(email_cutoff=101), 0), (dict(excluded_companies=["Acme"]), 0), (dict(must_have=["Jira"]), 1)])
+def test_a_waiting_email_follows_settings_changed_since(conn, s, mail, change, sent):
+    mail.down = OSError("smtp down")
+    tick(conn, s, acme(gh_job(1)), mail)
+    conn.execute("UPDATE jobs SET found_at = ?", ((NOW - timedelta(days=5)).isoformat(),))  # however long it has waited
+    mail.down = None
+    for k, v in change.items():
+        setattr(s, k, v)
+    assert tick(conn, s, acme(gh_job(1)), mail, 15)["emailed"] == sent and len(mail) == sent
+    assert db.outbox(conn) == []
+
+
 # --- job pages ---------------------------------------------------------------------
 @pytest.mark.parametrize("c, site, url, good", [
     (ACME, acme(gh_job(1)), f"{LIST}/1", Resp({"content": "Jira"})),
