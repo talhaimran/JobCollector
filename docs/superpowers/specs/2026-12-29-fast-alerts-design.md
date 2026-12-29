@@ -119,5 +119,6 @@ Jobber, League, Miovision, Neo Financial, PointClickCare, Samsara, Tailscale, Th
 Added after checking more employers, insurance and health first: PolicyMe, Zensurance, Alan, Felix Health, Maple, Absorb
 Software, Capco, Jobgether (reposts other companies' jobs). With Workday: Manulife, Sun Life, Intact, Harris Computer.
 With Dayforce: OTIP. With Phenom: OpenText. OLIVER is on Greenhouse, as `oliverusa`, its North American board.
+NiCE is on Greenhouse, as `nice`.
 
 Readable but with no Canadian jobs that day, so left out: KOHO, Mistplay, Super.com.
