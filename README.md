@@ -45,7 +45,7 @@ It never logs in to any site and uses no AI or paid API. It runs on your own Mac
 ## Features
 
 - **Multi-source job aggregation:** LinkedIn (its own rate-limited client), Indeed and Glassdoor via [JobSpy](https://github.com/speedyapply/JobSpy), Randstad and Robert Half Canada, and the public career pages of the companies you pick, on **Greenhouse, Lever, Ashby, Workday, Dayforce and Phenom**.
-- **Companies to watch:** tick employers from a list of 52, or add one by pasting a link to its careers page. New jobs there reach you in about 15 minutes.
+- **Companies to watch:** tick employers from a list of over 120, or add one by pasting a link to its careers page. New jobs there reach you in about 15 minutes.
 - **Cross-site de-duplication:** a company + title + city fingerprint catches the same job on two boards and reposts.
 - **Hard filters:** target and excluded titles, accepted cities, "remote in" countries, work model, employment type, CAD salary floor, excluded companies and dealbreaker phrases. Every rejected job keeps its `filter_reason`.
 - **Keyword pre-score (0–100):** must-have keyword matches plus title match, with weights you tune from a live preview.
@@ -204,7 +204,7 @@ Pick them in **Settings → Companies**. The list ships in `collector/companies.
 | System | Entry | How it is read |
 |---|---|---|
 | Greenhouse, Lever, Ashby | `Acme \| greenhouse \| acme` | the public list of open jobs. If it hasn't changed, the site answers with one line |
-| Workday | `Manulife \| workday \| manulife.wd3/MFCJH_Jobs` | the careers page's own search, newest first |
+| Workday | `Manulife \| workday \| manulife.wd3/MFCJH_Jobs` | the careers page's own search, newest first. Once a day the top of the list is read to skip any jobs the company pins there |
 | Dayforce | `OTIP \| dayforce \| ogc/CANDIDATEPORTAL` | the job board's own search |
 | Phenom | `OpenText \| phenom \| careers.opentext.com/us/en` | the search results page (from the list or by hand; not by link) |
 
@@ -306,7 +306,7 @@ The launcher (or `.venv/bin/python -m collector ui`) serves a page on `http://12
 
 - **Settings**: six tabs, saved together with one **Save settings** button (a dot marks tabs with unsaved changes):
   - *Search*: job titles to look for, titles to skip, search locations and radius.
-  - *Companies*: the employers whose careers pages are checked every 15 minutes. Search or open a group and tick them, or add one by link.
+  - *Companies*: the employers whose careers pages are checked every 15 minutes. Search or open a group and tick them, tick a whole group with *Select all*, or add one by link.
   - *Filters*: accepted cities, remote jobs allowed in, work model, employment type, salary floor, jobs and companies to skip.
   - *Match score*: keywords, weights, title scores and the lowest score to email.
   - *Email*: send from / send to, the Gmail address and app password, and *Send test email*. If email isn't set up, a note says Job Collector won't send updates.

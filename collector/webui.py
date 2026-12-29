@@ -326,7 +326,7 @@ def _start_run() -> bool:
     if _lock_held():
         if last and last[0]["quick"] and not last[0]["finished_at"]:
             RUN["watching"] = False
-            raise Busy("A quick check of your companies is running. Try again in a minute.")
+            raise Busy("A quick check of your companies is running. Try again in a few minutes.")
         RUN["proc"] = None
         if last and not last[0]["finished_at"]:  # the check we join already wrote its run row
             RUN["after_id"] -= 1

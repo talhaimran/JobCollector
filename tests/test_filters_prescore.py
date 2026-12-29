@@ -101,3 +101,20 @@ def test_prescore_maths(s, monkeypatch):
     assert prescore.score(j, s)["prescore_keywords"] == 100.0  # capped
     s.must_have = []
     assert prescore.score(j, s)["prescore_total"] == 100
+
+
+@pytest.mark.parametrize("where", ["Bulgaria", "Remote - Portugal", "Bucharest, Romania", "Remote, Japan", "Buenos Aires, Argentina"])
+def test_remote_jobs_elsewhere_in_the_world_are_not_remote_in_canada(where):
+    s = Settings(target_titles=["Project Manager"], remote_in=["Canada"], work_model=["Remote"])
+    ok, why = filters.check({"title": "Project Manager", "location": where, "work_model": "remote"}, s)
+    assert not ok and "remote restricted to" in why
+
+
+def test_the_same_job_open_in_canada_too_still_passes():
+    s = Settings(target_titles=["Project Manager"], remote_in=["Canada"], work_model=["Remote"])
+    assert filters.check({"title": "Project Manager", "location": "Bulgaria / Remote, Canada", "work_model": "remote"}, s)[0]
+
+
+def test_canada_named_second_in_plain_text_still_counts():
+    s = Settings(target_titles=["Project Manager"], remote_in=["Canada"], work_model=["Remote"])
+    assert filters.check({"title": "Project Manager", "location": "India/Canada", "work_model": "remote"}, s)[0]
