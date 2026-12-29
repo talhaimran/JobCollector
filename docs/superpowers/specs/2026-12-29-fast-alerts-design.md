@@ -18,7 +18,7 @@ appears, are supported but nobody can set them up from the page, and none are se
 ## Non-goals
 
 - Signing in to LinkedIn (on hold), letting an AI run the app (later), phone notifications.
-- Career systems other than Greenhouse, Lever, Ashby and Workday.
+- Career systems other than Greenhouse, Lever, Ashby, Workday, Dayforce and Phenom.
 
 ## Anti-goals
 
@@ -53,7 +53,7 @@ appears, are supported but nobody can set them up from the page, and none are se
 - The list ships in `collector/companies.json` (name, system, board) and grows with releases. Every entry is checked against
   the live feed before it goes in.
 - Ticks are saved in the profile's existing `Target companies` line, so hand-edited entries keep working and show as ticked.
-- Adding by link accepts Greenhouse, Lever, Ashby and Workday addresses, checks the feed works, and otherwise says that the company's
+- Adding by link accepts Greenhouse, Lever, Ashby, Workday and Dayforce addresses, checks the feed works, and otherwise says that the company's
   system isn't supported yet.
 - A company whose feed fails three times in a row shows "Couldn't be read" beside it. The others carry on.
 - Nothing is ticked by default.
@@ -76,6 +76,18 @@ Some lists only say "12 Locations"; for those, open the job to see whether Canad
 Checked on 2026-12-29: Manulife, Sun Life, Intact and Harris Computer (`harriscomputer.wd3/1`) answer. Canada Life, Equitable, Definity, Co-operators, GreenShield and
 TELUS Health didn't at the addresses tried; their real systems still need finding.
 
+### Dayforce and Phenom
+
+Two more systems, each added for one employer that matters here. Both show their jobs signed out, and neither site's
+robots.txt forbids the pages used (checked 2026-12-29).
+
+- **Dayforce** (`OTIP | dayforce | ogc/CANDIDATEPORTAL`): the job board's own public search, which gives full descriptions,
+  all locations and an exact posting time.
+- **Phenom** (`OpenText | phenom | careers.opentext.com/us/en`): the search results page carries its jobs as data, ten at a
+  time, by relevance and not date. Search each target title, read up to three pages, and open only new jobs that fit.
+
+Build these after Workday, so a problem with either doesn't hold up the rest.
+
 ### LinkedIn
 
 - One search per check, newest first, combining the titles ("Project Manager" OR "Scrum Master"). With two places to search,
@@ -92,7 +104,7 @@ unreliable filter. Such jobs are still sent quickly but say "Remote not confirme
 
 ### Tests
 
-Which sources are due, reading Workday lists, doubling and halving the LinkedIn wait, saving and loading ticks, adding by link, one failing company,
+Which sources are due, reading Workday, Dayforce and Phenom lists, doubling and halving the LinkedIn wait, saving and loading ticks, adding by link, one failing company,
 and the unconfirmed label. No test uses the network. Schedule changes are checked by hand on a Mac; the Windows command is
 unit-tested and needs one check on a real Windows machine.
 
@@ -106,5 +118,6 @@ Jobber, League, Miovision, Neo Financial, PointClickCare, Samsara, Tailscale, Th
 
 Added after checking more employers, insurance and health first: PolicyMe, Zensurance, Alan, Felix Health, Maple, Absorb
 Software, Capco, Jobgether (reposts other companies' jobs). With Workday: Manulife, Sun Life, Intact, Harris Computer.
+With Dayforce: OTIP. With Phenom: OpenText. OLIVER is on Greenhouse, as `oliverusa`, its North American board.
 
 Readable but with no Canadian jobs that day, so left out: KOHO, Mistplay, Super.com.
