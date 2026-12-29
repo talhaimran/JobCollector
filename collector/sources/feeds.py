@@ -4,7 +4,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from .. import db, filters, normalize
-from . import unless_gone
+from . import open_page
 
 URLS = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs",
@@ -31,14 +31,16 @@ def listing(client, c, etag=None):
 
 
 def fetch(conn, s, c, state, since, now, client) -> list[dict]:
-    raw, state["etag"] = listing(client, c, state.get("etag"))
+    raw, etag = listing(client, c, state.get("etag"))
     jobs = []
     for j in recent(raw or [], since):
         job = NORMALIZERS[c.system](j, c.name)
         if c.system == "greenhouse" and not filters.title_reason(job, s) \
                 and not db.seen(conn, job["source"], job["source_job_id"], job["url"]):
             url = f"{URLS['greenhouse'].format(board=quote(c.board))}/{j['id']}"
-            detail = unless_gone(lambda: client.request("GET", url).json(), {})
-            job = NORMALIZERS[c.system]({**j, "content": detail.get("content")}, c.name)
+            job = open_page(state, job["source_job_id"], lambda: NORMALIZERS[c.system](
+                {**j, "content": client.request("GET", url).json()["content"]}, c.name), job)
         jobs.append(job)
-    return jobs
+    if None not in jobs:  # a job left for next time needs the full list again
+        state["etag"] = etag
+    return [j for j in jobs if j]

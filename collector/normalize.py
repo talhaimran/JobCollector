@@ -218,5 +218,6 @@ def is_due(last: str | None, minutes: float, now: datetime) -> bool:
 
 
 def parse_dt(s: str) -> datetime:
-    d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    s = re.sub(r"\.\d+", "", s.replace("Z", "+00:00"))  # Python 3.10 takes only some fractions, and only +00:00
+    d = datetime.fromisoformat(re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", s))
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)

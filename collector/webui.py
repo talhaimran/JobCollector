@@ -143,7 +143,7 @@ def validate(body: dict) -> tuple[dict, float | None]:
 def _company_entry(c) -> str:
     """One company from the page as it is written in the profile."""
     values = [str(c.get(k) or "").strip() for k in ("name", "system", "board")] if isinstance(c, dict) else [""]
-    if not values[0] or re.search(r"[;|\r\n]", values[0]) or not settings.valid_board(*values[1:]):
+    if not values[0] or re.search(r"[;|]", values[0]) or len(values[0].splitlines()) > 1 or not settings.valid_board(*values[1:]):
         raise ValueError(f"This company can't be saved: {values[0] or 'no name'}")
     return " | ".join(values)
 
@@ -156,7 +156,7 @@ def validate_profile(body: dict) -> dict:
     out = {}
     for a in LIST_FIELDS:
         v = str(prof.get(a) or "")
-        if re.search(r"[\r\n]", v):
+        if len(v.splitlines()) > 1:
             raise ValueError(f"{a} must be one line")  # a newline would write a new profile line
         items = [x.strip() for x in v.split(",") if x.strip()]
         if a in CHOICES:
@@ -181,9 +181,10 @@ def apply_profile(text: str, prof: dict, cutoff) -> str:
     return settings.set_value(text, "email_cutoff", "" if cutoff is None else f"{cutoff:g}")
 
 
-def apply_schedule(env: dict) -> str | None:
+def apply_schedule(env: dict, upgrade=False) -> str | None:
     """Install this computer's scheduled job if it's missing. The hours are read from .env at each check, so only a schedule
-    from version 0.2 or older, which runs every N hours, needs replacing when they change.
+    from version 0.2 or older, which runs every N hours, needs replacing when they change, or when
+    setup (upgrade) has just promised 15-minute checks.
     Returns a message for the page, or None when nothing changed."""
     platform, hours = env.get("SCHEDULE_PLATFORM"), env.get("SCHEDULE_HOURS")
     if platform is None or hours is None:
@@ -191,8 +192,11 @@ def apply_schedule(env: dict) -> str | None:
     if platform != schedule.this_platform():
         return (f"Schedule saved for {platform} but not applied: this computer is {schedule.this_platform()}. "
                 f"Run `python -m collector schedule install` on the {platform} computer.")
-    if schedule.installed_minutes() in (config.TICK_MINUTES, hours * 60):
+    have = schedule.installed_minutes()
+    if have == config.TICK_MINUTES or (have == hours * 60 and not upgrade):
         return None  # reinstalling would start an unneeded run
+    if _lock_held():
+        return "Settings saved, but the schedule wasn't applied: a check is running. Try again in a few minutes."
     try:
         return schedule.install(platform)
     except (SystemExit, subprocess.CalledProcessError, OSError) as e:
@@ -207,6 +211,8 @@ def schedule_state() -> dict:
 
 
 def upgrade_schedule() -> dict:
+    if _lock_held():  # replacing the job would stop a check it started, and lose what that check found
+        raise Busy("A check is running. Try again in a few minutes.")
     try:
         msg = schedule.install(schedule.this_platform())
     except (SystemExit, subprocess.CalledProcessError, OSError) as e:
@@ -225,7 +231,7 @@ def save_config(body: dict) -> str | None:
     prof["target_companies"] = "; ".join(filter(None, [prof["target_companies"], *unread]))
     update_env(ENV_PATH, env)
     _atomic_write(config.PROFILE_PATH, apply_profile(profile_text(), prof, cutoff))
-    return apply_schedule(env) if "SCHEDULE_HOURS" in body else None
+    return apply_schedule(env, bool(body.get("SCHEDULE_UPGRADE"))) if "SCHEDULE_HOURS" in body else None
 
 
 # --- queries ------------------------------------------------------------------
@@ -358,9 +364,12 @@ def run_status(conn) -> dict:
                  if not m.endswith(":") and "{'" not in m]
     # the first run after the click is ours (or the one we joined); a later scheduled one never is
     row = None if RUN["after_id"] is None else conn.execute(
-        "SELECT * FROM runs WHERE id > ? ORDER BY id LIMIT 1", (RUN["after_id"],)).fetchone()
+        "SELECT * FROM runs WHERE id > ? AND NOT COALESCE(quick, 0) ORDER BY id LIMIT 1", (RUN["after_id"],)).fetchone()
+    quick = row is None and RUN["after_id"] is not None and conn.execute(
+        "SELECT 1 FROM runs WHERE id > ? AND quick", (RUN["after_id"],)).fetchone() is not None
     mine = row is not None and row["finished_at"]
-    return {"running": running, "lines": lines[-8:], "run": dict(row) if mine and not running else None}
+    return {"running": running, "lines": lines[-8:], "run": dict(row) if mine and not running else None,
+            "quick": quick}  # quick: a 15-minute check got there first, so the full one didn't run
 
 
 # --- HTTP ---------------------------------------------------------------------

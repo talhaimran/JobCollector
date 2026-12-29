@@ -206,7 +206,7 @@ def test_partial_save_keeps_other_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PROFILE_PATH", tmp_path / "candidate-profile.md")
     monkeypatch.setattr(webui, "ENV_PATH", tmp_path / ".env")
     applied = []
-    monkeypatch.setattr(webui, "apply_schedule", lambda env: applied.append(env))
+    monkeypatch.setattr(webui, "apply_schedule", lambda env, upgrade=False: applied.append(env))
     webui.save_config({**GOOD, "SCHEDULE_HOURS": 2, "profile": PROFILE_BODY})
     assert len(applied) == 1
     webui.save_config({"profile": {"target_titles": "Scrum Master"}})  # one wizard step

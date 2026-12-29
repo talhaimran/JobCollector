@@ -96,6 +96,18 @@ def fingerprint_owner(conn, fp) -> int | None:
     return row["id"] if row else None
 
 
+def emailed_elsewhere(conn, fp, source, days) -> int | None:
+    row = conn.execute("SELECT id FROM jobs WHERE fingerprint = ? AND source != ? AND datetime(emailed_at) >= datetime('now', ?) "
+                       "LIMIT 1", (fp, source, f"-{days} days")).fetchone()
+    return row["id"] if row else None
+
+
+def supersede(conn, fp, source, job_id):
+    """Other sites' copies that were never emailed become duplicates of this job, so they can't be sent later."""
+    conn.execute("UPDATE jobs SET duplicate_of = ? WHERE fingerprint = ? AND source != ? AND emailed_at IS NULL "
+                 "AND duplicate_of IS NULL AND id != ?", (job_id, fp, source, job_id))
+
+
 def insert_job(conn, job: dict) -> int:
     vals = [json.dumps(job[c]) if c == "matched_keywords" and job.get(c) is not None else job.get(c)
             for c in JOB_COLS]

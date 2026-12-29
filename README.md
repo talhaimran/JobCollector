@@ -210,6 +210,8 @@ Pick them in **Settings → Companies**. The list ships in `collector/companies.
 
 - Job pages are opened only for new jobs whose title fits.
 - A company's first check covers today and yesterday. After that, each check reaches back to the last one that worked, up to 3 days.
+- A company site that refuses requests is asked less often: after 30 minutes, 1 hour, 2, then every 4.
+- Every job a company lists counts as new, even with the same title as an earlier one. A copy on another site isn't emailed twice.
 - A company that fails three times in a row shows **Couldn't be read** in the list. The others carry on.
 
 ### LinkedIn

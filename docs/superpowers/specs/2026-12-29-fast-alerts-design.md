@@ -1,6 +1,7 @@
 # Fast alerts and companies to watch — design
 
-Status: draft, waiting for approval.
+Status: approved and built on 2026-12-29. LinkedIn's light checks are built but off until the two-day trial.
+Details settled while building are in the plan, `docs/superpowers/plans/2026-12-29-fast-alerts.md`.
 
 ## Why
 

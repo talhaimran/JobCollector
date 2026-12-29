@@ -33,4 +33,4 @@ def fetch(conn, s, c, state, since, now, client) -> list[dict]:
         detail = page_data(client.request("GET", f"https://{c.board}/job/{raw['jobSeqNo']}").text)
         return job(raw, normalize.html_to_text(detail["jobDetail"]["data"]["job"].get("description")))
 
-    return newest_first(conn, s, since, lambda n: listing(client, c, n), job, full)
+    return newest_first(conn, s, state, since, lambda n: listing(client, c, n), job, full)

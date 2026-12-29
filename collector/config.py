@@ -69,7 +69,7 @@ ROBERTHALF_MAX_PAGES = 4         # 25 jobs per page, newest first
 # --- Companies to watch --------------------------------------------------------
 FEED_MAX_AGE_HOURS = 24          # a company's first check, and every check while the computer stays on
 FEED_GAP_HOURS = 72              # reach back this far when it was off or asleep longer than that
-COMPANY_MAX_PAGES = 5            # Workday, Dayforce, Phenom: newest first, 10-25 jobs per page
+COMPANY_MAX_PAGES = 20           # Workday, Dayforce, Phenom: reading stops at the first page with nothing new
 COMPANY_DELAY_SECONDS = (0.5, 1.5)
 HTTP_TIMEOUT = 30
 

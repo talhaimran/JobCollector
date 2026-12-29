@@ -627,7 +627,7 @@ function renderRuns() {
     $("runs").innerHTML = paged("runs", RUNS, "runs", renderRuns).map(r => {
       const errs = Object.values(JSON.parse(r.errors || "{}")).flat();
       const found = Object.entries(JSON.parse(r.jobs_found || "{}")).map(([k, v]) => `${k} ${v}`).join(", ");
-      return `<tr><td class="num">${r.id}</td><td class="mono">${esc(localTime(r.started_at))}</td><td>${esc(found)}</td>
+      return `<tr><td class="num">${r.id}${r.quick ? '<br><span class="co">quick</span>' : ""}</td><td class="mono">${esc(localTime(r.started_at))}</td><td>${esc(found)}</td>
         <td class="num">${r.new_jobs ?? "–"}</td><td class="num">${r.passed_filters ?? "–"}</td><td class="num">${r.emailed ?? "–"}</td>
         <td>${errs.length ? errs.map(m => `<div class="err">${esc(m)}</div>`).join("") : "none"}</td></tr>`;
     }).join("") || `<tr><td colspan="7" class="empty">No runs yet.</td></tr>`;
@@ -783,8 +783,8 @@ async function loadCompanies() {
   try {
     const r = await api("/api/companies");
     COMPANIES = r.companies; FAILING = new Set(r.failing);
-  } catch (e) { $("co-none").hidden = false; $("co-none").textContent = "Couldn't load the list: " + e.message; }
-  drawCompanies();
+    drawCompanies();
+  } catch (e) { drawCompanies(); $("co-none").hidden = false; $("co-none").textContent = "Couldn't load the list: " + e.message; }
 }
 function drawCompanies() {
   const known = new Set(COMPANIES.map(coKey));
@@ -975,10 +975,11 @@ $("su-next").addEventListener("click", async () => {
   $("su-error").textContent = "";
   try {
     if (STEP === 2 && !(await saveJob())) return;
+    if (STEP > 1 && !CFG?.profile) throw new Error("Your settings haven't loaded yet. Reload this page and try again.");  // else this would save blanks over them
     if (STEP === 3) await saving(async () => { CFG = await api("/api/config", {profile: {target_companies: [...PICKS.values()]}}); });
     if (STEP === 4) { const ok = await saveEmail(true); if (ok === "skip") return $("su-skip-dialog").showModal(); if (!ok) return; }
     if (STEP === 5 && !SCHED_SEEN) {
-      const r = await saving(() => api("/api/config", {SCHEDULE_PLATFORM: CFG.this_platform, SCHEDULE_HOURS: Number($("su-hours").value)}));
+      const r = await saving(() => api("/api/config", {SCHEDULE_PLATFORM: CFG.this_platform, SCHEDULE_HOURS: Number($("su-hours").value), SCHEDULE_UPGRADE: true}));
       CFG = r;
       const msg = r.schedule_message || "";
       if (/^(Settings saved, but|Schedule saved for)/.test(msg)) {  // not applied: say so before moving on
@@ -1063,7 +1064,7 @@ $("su-run").addEventListener("click", async () => {
     $("su-run").textContent = "Find jobs again"; $("su-run").disabled = false;
     const r = st.run;
     if (!r) {
-      $("su-result").textContent = `The check stopped before finishing. Details are in logs/collector.log in ${CFG.job_folder}.`;
+      $("su-result").textContent = st.quick ? "A quick check of your companies was running, so this one didn't start. Click the button again." : `The check stopped before finishing. Details are in logs/collector.log in ${CFG.job_folder}.`;
       return;
     }
     $("su-result").textContent = `Done: ${r.new_jobs ?? 0} new jobs found, ${r.passed_filters ?? 0} match your settings` +

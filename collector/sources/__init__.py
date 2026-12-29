@@ -1,4 +1,5 @@
 """Shared HTTP helpers: a client for the companies' careers systems, a browser-like one for the boards."""
+import logging
 import random
 import time
 
@@ -7,6 +8,7 @@ import requests
 from .. import config, db, filters
 from ..normalize import parse_dt
 
+log = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "job-collector/1.0 (personal job search; low volume)"}
 
 
@@ -24,28 +26,46 @@ class JsonClient:
         return r
 
 
-def unless_gone(fetch, fallback):
-    """fetch(), or the fallback when that page no longer exists: one closed job mustn't stop the company's others."""
+def open_page(state, key, fetch, fallback) -> dict | None:
+    """The job from its own page. One bad page mustn't stop the company's other jobs: None means leave the job for the next
+    check, and after three tries, or when the page is gone, it is the fallback. Being offline or told to slow down raises."""
+    unread = state.setdefault("unread", {})
     try:
-        return fetch()
-    except requests.HTTPError as e:
-        if e.response.status_code not in (404, 410):
+        job = fetch()
+    except (requests.ConnectionError, requests.Timeout):
+        raise
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if status == 429:
             raise
-        return fallback
+        unread[key] = unread.get(key, 0) + 1
+        if status not in (404, 410) and unread[key] < 3:
+            log.warning("job page of %s: %s: %s", key, type(e).__name__, str(e)[:150])
+            return None
+        job = fallback
+    unread.pop(key, None)
+    return job
 
 
-def newest_first(conn, s, since, page, brief, full) -> list[dict]:
+def newest_first(conn, s, state, since, page, brief, full) -> list[dict]:
     """New jobs from a careers site that lists its newest first, one page at a time. It stops at the first page with nothing
     new. page(n) -> raw jobs; brief(raw) -> job; full(raw, job) -> job with its description, for titles that fit."""
-    since, jobs = since.replace(hour=0, minute=0, second=0, microsecond=0), []  # some sites give only a date
+    since, jobs = since.replace(hour=0, minute=0, second=0, microsecond=0), {}  # some sites give only a date
     for n in range(config.COMPANY_MAX_PAGES):
-        new = [(raw, j) for raw, j in ((raw, brief(raw)) for raw in page(n))
-               if (not j["posted_at"] or parse_dt(j["posted_at"]) >= since)
-               and not db.seen(conn, j["source"], j["source_job_id"], j["url"])]
-        if not new:
+        found = [(raw, brief(raw)) for raw in page(n)]
+        new = [(raw, j) for raw, j in found if (not j["posted_at"] or parse_dt(j["posted_at"]) >= since)
+               and j["source_job_id"] not in jobs and not db.seen(conn, j["source"], j["source_job_id"], j["url"])]
+        for raw, j in new:
+            jobs[j["source_job_id"]] = j if filters.title_reason(j, s) else open_page(
+                state, j["source_job_id"], lambda: full(raw, j), j)
+        dates = {j["posted_at"] for _, j in found}
+        # a whole page from one day, with no times: a new job may still sit behind it
+        same_day = len(dates) == 1 and len(day := dates.pop() or "") == 10 and parse_dt(day) >= since
+        if not new and not same_day:
             break
-        jobs += [j if filters.title_reason(j, s) else unless_gone(lambda: full(raw, j), j) for raw, j in new]
-    return jobs
+    else:
+        log.warning("stopped after %d pages of new jobs; older ones may be missed", config.COMPANY_MAX_PAGES)
+    return [j for j in jobs.values() if j]
 
 
 class PoliteClient:

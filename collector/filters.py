@@ -61,10 +61,10 @@ def location_matches(job_location: str | None, wanted: list[str]) -> bool:
 
 
 def best_location(places: list[str], s: Settings) -> str | None:
-    """One location text for a job open in several places: only the ones that suit the person, if any do."""
+    """One location text for a job open in several places: their cities if it has any, else their countries."""
     allowed = {r.lower() for r in s.remote_in}
-    good = [p for p in places if location_matches(p, s.locations) or detect_country(p) in allowed]
-    return " / ".join(good or places) or None
+    return " / ".join([p for p in places if location_matches(p, s.locations)]
+                      or [p for p in places if detect_country(p) in allowed] or places) or None
 
 
 def _norm_model(m: str) -> str:

@@ -33,6 +33,10 @@ per-company dict kept in the `kv` table (ETag, last good check, failures in a ro
 - **"Send an email even when nothing matches"** applies only to checks that include the job boards, or it would send 96 a day.
 - **A 15-minute check is marked `quick` in `runs`,** so "Run now" never reports one as its own full check.
 
+- **A company's own jobs are never duplicates of each other** (review finding): each has an exact ID. A copy from another site
+  counts only if it was emailed in the last 30 days; unsent copies are marked as duplicates of the company's job.
+- **403 or 429 from a company's site** doubles that company's wait: 30 minutes, 1 hour, 2, then 4.
+
 ## Review Focus
 
 1. A run that dies after reading a feed but before saving: the ETag must not be stored, or those jobs are lost.

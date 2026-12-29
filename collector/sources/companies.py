@@ -2,7 +2,8 @@
 
 Every reader has listing(client, company), its newest jobs in the site's own form, and
 fetch(conn, s, company, state, since, now, client) -> jobs. `state` is the company's own small dict, kept in the
-kv table: etag, ok_at (last good check) and fails (failures in a row). A reader raises on any error."""
+kv table: etag, ok_at (last good check), fails (failures in a row),
+retry_at (don't ask before then) and unread (job pages that failed, with the tries so far). A reader raises on any error."""
 import json
 import re
 from datetime import timedelta
@@ -44,12 +45,21 @@ def check(conn, s, c, now, client=None) -> tuple[list[dict], dict]:
     if state.get("ok_at"):  # the computer may have slept; the cap is for a company ticked again after weeks
         window = min(max(window, now - parse_dt(state["ok_at"]) + timedelta(hours=1)), timedelta(hours=config.FEED_GAP_HOURS))
     jobs = READERS[c.system].fetch(conn, s, c, state, now - window, now, client or JsonClient())
-    return jobs, {**state, "ok_at": now.isoformat(), "fails": 0}
+    return jobs, {**state, "ok_at": now.isoformat(), "fails": 0, "retry_at": None}
 
 
-def after_failure(conn, c) -> dict:
+def after_failure(conn, c, now, error) -> dict:
+    """A site that says no is asked half as often each time: after 30 minutes, 1 hour, 2, then every 4."""
     state = _state(conn, c)
-    return {**state, "fails": state.get("fails", 0) + 1}
+    fails = state.get("fails", 0) + 1
+    blocked = getattr(getattr(error, "response", None), "status_code", None) in (403, 429)
+    retry_at = (now + timedelta(minutes=min(15 * 2 ** min(fails, 4), 240))).isoformat() if blocked else None
+    return {**state, "fails": fails, "retry_at": retry_at}
+
+
+def waiting(conn, c, now) -> bool:
+    at = _state(conn, c).get("retry_at")
+    return bool(at) and now < parse_dt(at) <= now + timedelta(hours=4)  # later than that: the clock moved back
 
 
 def failing(conn) -> set[str]:

@@ -2,7 +2,7 @@
 import json
 import logging
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import config, db, emailer, filters, prescore, settings as settings_mod
 from .dedupe import fingerprint
@@ -12,12 +12,25 @@ from .sources import companies, jobspy_src, linkedin, randstad, roberthalf
 log = logging.getLogger(__name__)
 # staffing agencies rarely name the client, so company + title + city can't tell two of their jobs apart
 AGENCY_SOURCES = {"randstad", "roberthalf"}
+COMPANY_SOURCES = set(companies.READERS)  # the employer's own list, with exact job IDs
+REPOST_DAYS = 30  # a company job is the same one another site brought only if that was emailed this recently
 
 
-def collect(conn, s, now, fetch_jobspy, fetch_company, fetch_linkedin, boards):
+def collect(conn, s, now, fetch_jobspy, fetch_company, fetch_linkedin, boards, watched=None):
     """boards: {name: fetch(conn, s) -> jobs} for the boards with their own scraper (Randstad, Robert Half), or None when
-    the job boards aren't due. The last result is what to remember about each company once its jobs are saved."""
+    the job boards aren't due. The last result is what to remember about each company once its jobs are saved. watched: the companies to read (default: all)."""
     jobs, found, errors, refreshed, states = [], {}, {}, {}, {}
+    for c in s.target_companies if watched is None else watched:
+        key = f"{c.system}:{c.board}"
+        try:
+            got, states[c] = fetch_company(conn, s, c, now)
+            jobs += got
+            found[key] = len(got)
+            log.info("%s -> %d recent", key, len(got))
+        except Exception as e:
+            log.warning("%s failed: %s", key, e)
+            errors[key] = [f"{key}: {type(e).__name__}: {str(e)[:200]}"]
+            states[c] = companies.after_failure(conn, c, now, e)
     if s.target_titles:
         try:
             res = fetch_linkedin(conn, s)
@@ -47,17 +60,6 @@ def collect(conn, s, now, fetch_jobspy, fetch_company, fetch_linkedin, boards):
             except Exception as e:
                 log.warning("%s failed: %s", name, e)
                 errors[name] = [f"{name}: {type(e).__name__}: {str(e)[:200]}"]
-    for c in s.target_companies:
-        key = f"{c.system}:{c.board}"
-        try:
-            got, states[c] = fetch_company(conn, s, c, now)
-            jobs += got
-            found[key] = len(got)
-            log.info("%s -> %d recent", key, len(got))
-        except Exception as e:
-            log.warning("%s failed: %s", key, e)
-            errors[key] = [f"{key}: {type(e).__name__}: {str(e)[:200]}"]
-            states[c] = companies.after_failure(conn, c)
     return jobs, found, errors, refreshed, states
 
 
@@ -88,8 +90,13 @@ def process(conn, s, jobs, run_id):
             fp = f"{j['source']}|{j['source_job_id']}"  # shortcut: an agency's repost under a new ID is emailed again
         else:
             fp = fingerprint(j["company"], j["title"], j["location"])
-        # duplicate if any earlier row (any source, incl. same-source reposts) has this fingerprint
-        dup = db.fingerprint_owner(conn, fp)
+        if j["source"] in COMPANY_SOURCES:
+            # a new ID is a new job; only a copy from elsewhere that is, or is about to be, emailed makes it a duplicate
+            dup = db.emailed_elsewhere(conn, fp, j["source"], REPOST_DAYS) or next(
+                (r["id"] for r in to_email if r["fingerprint"] == fp and r["source"] != j["source"]), None)
+        else:
+            # duplicate if any earlier row (any source, incl. same-source reposts) has this fingerprint
+            dup = db.fingerprint_owner(conn, fp)
         row = {**j, **_scored(j, s), "fingerprint": fp, "duplicate_of": dup, "run_id": run_id}
         try:
             row["id"] = db.insert_job(conn, row)
@@ -99,6 +106,8 @@ def process(conn, s, jobs, run_id):
         passed += row["filter_passed"]
         if emailable(row, s):
             to_email.append(row)
+            if j["source"] in COMPANY_SOURCES:
+                db.supersede(conn, fp, j["source"], row["id"])
     conn.commit()
     to_email.sort(key=lambda r: r["prescore_total"], reverse=True)
     return new, passed, to_email
@@ -132,7 +141,8 @@ def run(dry_run=False, s=None, conn=None, fetch_jobspy=jobspy_src.fetch, fetch_c
     s = s or settings_mod.load(config.PROFILE_PATH)
     conn = conn or db.connect(config.DB_PATH)
     quick = only_due and not (s.target_titles and is_due(db.kv_get(conn, "boards_checked"), config.SCHEDULE_HOURS * 60, now))
-    if quick and not s.target_companies and not (s.target_titles and linkedin.due(conn, now)[0]):
+    watched = [c for c in s.target_companies if not (only_due and companies.waiting(conn, c, now))]
+    if quick and not watched and not (s.target_titles and linkedin.due(conn, now)[0]):
         return None
     if not quick:
         log.info("Job Search Settings:\n%s", settings_mod.describe(s))
@@ -142,7 +152,7 @@ def run(dry_run=False, s=None, conn=None, fetch_jobspy=jobspy_src.fetch, fetch_c
     log.info("Run %d started%s%s", run_id, " (dry run)" if dry_run else "", " (quick check)" if quick else "")
 
     jobs, found, errors, refreshed, states = collect(conn, s, now, fetch_jobspy, fetch_company, fetch_linkedin,
-                                                     None if quick else boards)
+                                                     None if quick else boards, watched)
     new, passed, to_email = process(conn, s, jobs, run_id)
     for c, state in states.items():  # only now that the jobs are saved: a crash before this reads the same list again
         db.kv_set(conn, companies.key(c), json.dumps(state))

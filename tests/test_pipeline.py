@@ -96,9 +96,9 @@ def test_cross_source_duplicate_not_emailed(s, tmp_path):
          "location": {"name": "Kitchener, Ontario"}, "content": "Hybrid role. Jira"}, "ACME Ltd.")], {})
     printed = []
     pipeline.run(True, s, conn, fake_jobspy, gh, out=printed.append, fetch_linkedin=no_linkedin)
-    dup = conn.execute("SELECT duplicate_of FROM jobs WHERE source='greenhouse'").fetchone()[0]
-    first = conn.execute("SELECT id FROM jobs WHERE source_job_id='li-1'").fetchone()[0]
-    assert dup == first and "https://gh/9" not in printed[0]
+    dup = conn.execute("SELECT duplicate_of FROM jobs WHERE source_job_id='li-1'").fetchone()[0]
+    first = conn.execute("SELECT id FROM jobs WHERE source='greenhouse'").fetchone()[0]  # companies are read first
+    assert dup == first and "https://li/1" not in printed[0]
 
 
 def test_agency_jobs_with_same_title_and_city_are_not_duplicates(s, tmp_path):

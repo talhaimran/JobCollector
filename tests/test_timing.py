@@ -54,9 +54,9 @@ def test_nothing_due_leaves_no_run_record(world):
 def test_companies_every_tick_and_boards_only_when_due(world):
     conn, s, tick = world
     s.target_companies = [TargetCompany("Acme", "greenhouse", "acme")]
-    assert tick(NOW)[1] == ["jobspy", "board", "Acme"]
+    assert tick(NOW)[1] == ["Acme", "jobspy", "board"]
     assert tick(NOW + 15 * MIN)[1] == ["Acme"]
-    assert tick(NOW + 120 * MIN)[1] == ["jobspy", "board", "Acme"]
+    assert tick(NOW + 120 * MIN)[1] == ["Acme", "jobspy", "board"]
     assert [r["quick"] for r in db.last_runs(conn)] == [0, 1, 0]
 
 

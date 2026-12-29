@@ -62,13 +62,14 @@ def test_workday_first_check_takes_today_and_yesterday_only(conn, s):
 
 
 def test_workday_reads_on_while_pages_bring_new_jobs_then_one_page_is_enough(conn, s):
-    pages = [[wd_item(i, "Actuary") for i in range(20)], [wd_item(i, "Actuary") for i in range(20, 25)]]
+    pages = [[wd_item(i, "Actuary") for i in range(20)], [*(wd_item(i, "Actuary") for i in range(20, 25)), wd_item(26, posted="Posted 9 Days Ago")]]
     site = wd_site(*pages)
     jobs = check(conn, s, WD, site)
     assert len(jobs) == 25
     for j in jobs:
         db.insert_job(conn, j)
     site.calls.clear()
+    pages[0].insert(1, wd_item(27, posted="Posted 9 Days Ago"))
     assert check(conn, s, WD, site, NOW + timedelta(minutes=15)) == [] and len(site.calls) == 1
 
 
@@ -78,7 +79,7 @@ def test_workday_job_page_gone_keeps_the_job(conn, s):
 
 
 @pytest.mark.parametrize("places, picked", [
-    (["Boston, MA", "Waterloo, Ontario", "Toronto, Ontario"], "Waterloo, Ontario / Toronto, Ontario"),
+    (["Boston, MA", "Waterloo, Ontario", "Toronto, Ontario"], "Waterloo, Ontario"),
     (["Boston, MA", "Austin, TX"], "Boston, MA / Austin, TX"),
     (["CAN, Ontario, Waterloo, 500 King Street North"], "CAN, Ontario, Waterloo, 500 King Street North"), ([], None)])
 def test_best_location(s, places, picked):
