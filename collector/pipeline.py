@@ -140,16 +140,21 @@ def refresh(conn, s, refreshed: dict) -> list[dict]:
     return [r for r in out if r]
 
 
-def _filters(s) -> str:
-    return repr([getattr(s, a) for a in ("target_titles", "exclude_titles", "locations", "remote_in", "work_model",
-                                         "employment_type", "salary_floor", "dealbreakers", "excluded_companies")])
+def _matching(s) -> str:
+    """The settings that decide what is a match, to notice when they change. The cutoff comes first: see recheck()."""
+    return json.dumps([s.email_cutoff, prescore.params(), *(getattr(s, a) for a in (
+        "must_have", "target_titles", "exclude_titles", "locations", "remote_in", "work_model", "employment_type",
+        "salary_floor", "dealbreakers", "excluded_companies"))])
 
 
-def recheck(conn, s, now) -> list[dict]:
-    """The filters changed: give recently found jobs that the old ones rejected another go."""
+def recheck(conn, s, now, was: str | None) -> list[dict]:
+    """The settings changed (`was`: the old ones; None on the first run after updating the app). Recently found jobs that the
+    old ones rejected, or scored below the old cutoff, get another go. Jobs unsent for another reason stay that way."""
     since = (now - timedelta(hours=config.SECOND_CHANCE_HOURS)).isoformat()
-    ids = [r["id"] for r in conn.execute("SELECT id FROM jobs WHERE filter_passed = 0 AND duplicate_of IS NULL AND emailed_at IS NULL "
-                                         "AND datetime(found_at) >= datetime(?) ORDER BY id", (since,))]
+    old_cutoff = json.loads(was)[0] if was else None  # no cutoff: comparing with NULL below matches nothing
+    ids = [r["id"] for r in conn.execute(
+        "SELECT id FROM jobs WHERE (filter_passed = 0 OR (NOT score_partial AND prescore_total < ?)) AND duplicate_of IS NULL "
+        "AND emailed_at IS NULL AND datetime(found_at) >= datetime(?) ORDER BY id", (old_cutoff, since))]
     return [r for r in (_reconsider(conn, s, i, {}) for i in ids) if r]
 
 
@@ -165,8 +170,8 @@ def run(dry_run=False, s=None, conn=None, fetch_jobspy=jobspy_src.fetch, fetch_c
     conn = conn or db.connect(config.DB_PATH)
     quick = only_due and not (s.target_titles and is_due(db.kv_get(conn, "boards_checked"), config.SCHEDULE_HOURS * 60, now))
     watched = [c for c in s.target_companies if not (only_due and companies.waiting(conn, c, now))]
-    filters_were = db.kv_get(conn, "filters")
-    changed = filters_were not in (None, _filters(s))  # None: the first run of a version that remembers them
+    was = db.kv_get(conn, "matching")
+    changed = was != _matching(s)
     if quick and not watched and not changed and not db.outbox(conn) and not (s.target_titles and linkedin.due(conn, now)[0]):
         return None
     if not quick:
@@ -184,8 +189,8 @@ def run(dry_run=False, s=None, conn=None, fetch_jobspy=jobspy_src.fetch, fetch_c
     conn.commit()
     to_email += refresh(conn, s, refreshed)
     if changed:
-        to_email += recheck(conn, s, now)
-    db.kv_set(conn, "filters", _filters(s))
+        to_email += recheck(conn, s, now, was)
+    db.kv_set(conn, "matching", _matching(s))
     this_run = {r["id"] for r in to_email}
     # everything still waiting, so an email that failed is sent at the next check; a dry run shows only its own
     to_email = [r for r in db.outbox(conn) if not dry_run or r["id"] in this_run]

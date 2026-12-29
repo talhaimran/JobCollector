@@ -193,7 +193,7 @@ Search wide, accept narrowly. Jobs from inside the radius but outside your accep
 
 ### Timing
 
-The scheduled job wakes every 15 minutes and checks only what is due: companies you watch every time, the job boards every `SCHEDULE_HOURS`, LinkedIn by its own wait. If nothing is due it stops at once and leaves no run record. An email that couldn't be sent goes out at the next check. After you change titles or filters, jobs found in the last 3 days that the old ones rejected are checked again, and new matches are emailed. **Find jobs now** and `collector run` check everything, except that LinkedIn keeps its own wait. The computer must be on and awake; after sleep, the next check covers everything that is due.
+The scheduled job wakes every 15 minutes and checks only what is due: companies you watch every time, the job boards every `SCHEDULE_HOURS`, LinkedIn by its own wait. If nothing is due it stops at once and leaves no run record. An email that couldn't be sent goes out at the next check. After you change titles, filters, keywords, scoring or the cutoff, jobs found in the last 3 days that the old settings rejected or scored too low are checked again, and new matches are emailed. The first check after updating the app does the same once for rejected jobs. **Find jobs now** and `collector run` check everything, except that LinkedIn keeps its own wait. The computer must be on and awake; after sleep, the next check covers everything that is due.
 
 Updating from version 0.2 or older? Your schedule keeps its old timing until you click **Turn on 15-minute checks** in Settings (or run `collector schedule install`).
 
@@ -291,7 +291,7 @@ total    = keywords * 0.70 + title * 0.30
 
 Keywords match case-insensitively as whole words or phrases in the title and description, so `AI/ML` and `Monday.com` work. When "Must-have keywords" is blank, total = title score.
 
-**Tuning:** open the page (double-click the launcher), go to **Settings → Match score**. Move the keyword/title slider, the full-marks count, the two title scores or *Lowest match score to email*, and the preview re-scores recent passing jobs and shows which would be emailed, before you save. Saving writes the scoring values to `.env` and the cutoff to your profile. Defaults live in `SCORE_DEFAULTS` in `collector/config.py`. Saved changes apply from the next run; scores already in the database don't change.
+**Tuning:** open the page (double-click the launcher), go to **Settings → Match score**. Move the keyword/title slider, the full-marks count, the two title scores or *Lowest match score to email*, and the preview re-scores recent passing jobs and shows which would be emailed, before you save. Saving writes the scoring values to `.env` and the cutoff to your profile. Defaults live in `SCORE_DEFAULTS` in `collector/config.py`. Saved changes apply from the next check, which also re-scores unsent jobs from the last 3 days that were below the old cutoff; other saved scores don't change.
 
 Note that Glassdoor returns no descriptions (JobSpy 1.4.1), so Glassdoor jobs score on title only and dealbreakers are checked against the title alone.
 

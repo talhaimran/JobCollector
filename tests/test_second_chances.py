@@ -150,10 +150,50 @@ def test_changed_filters_apply_to_every_site_but_only_to_recent_jobs(conn, s, ma
     assert tick(conn, s, Site({}), mail, 30)["emailed"] == 1 and "https://indeed/1" in mail[0]
 
 
-def test_updating_the_app_does_not_recheck_or_send_saved_jobs(conn, s, mail):
+def test_first_check_after_updating_looks_back_once_at_recent_jobs(conn, s, mail):
     s.target_companies = []
-    pipeline.process(conn, Settings(target_titles=["Chef"]), [job("indeed", "1")], None)
+    old = (NOW - timedelta(days=4)).isoformat()
+    pipeline.process(conn, Settings(target_titles=["Chef"]), [job("indeed", "1", company="A"), job("indeed", "2", company="B", found_at=old)], None)
+    assert tick(conn, s, Site({}), mail)["emailed"] == 1 and "https://indeed/1" in mail[0]
+    assert tick(conn, s, Site({}), mail, 15) is None
+
+
+def cutoff(s, m):
+    s.email_cutoff = 30
+
+
+def keywords(s, m):
+    s.must_have = ["Jira"]
+
+
+def full_marks(s, m):
+    m.setattr(config, "KEYWORD_FULL_MARKS", 1)
+
+
+@pytest.mark.parametrize("change, was_cutoff, was_keywords", [
+    (cutoff, 50, ["Jira"]),      # scores 37: title 30, one keyword 7
+    (keywords, 35, ["Kanban"]),  # 30, then 37
+    (full_marks, 50, ["Jira"]),  # 37, then 100
+])
+def test_scoring_changes_reach_recent_jobs_that_scored_too_low(conn, s, mail, monkeypatch, change, was_cutoff, was_keywords):
+    s.target_companies, s.email_cutoff, s.must_have = [], was_cutoff, was_keywords
+    old = (NOW - timedelta(days=4)).isoformat()
+    pipeline.process(conn, s, [job("indeed", "1", company="A"), job("indeed", "2", company="B", found_at=old)], None)
     assert tick(conn, s, Site({}), mail)["emailed"] == 0
+    change(s, monkeypatch)
+    assert tick(conn, s, Site({}), mail, 15)["emailed"] == 1 and "https://indeed/1" in mail[0]
+    assert tick(conn, s, Site({}), mail, 30) is None
+
+
+def test_scoring_changes_send_only_what_the_old_settings_held_back(conn, s, mail):
+    """Not matches from before email was set up, and nothing when the cutoff goes up."""
+    s.target_companies, s.email_cutoff = [], 50
+    mail.down = emailer.NotConfigured("no password")
+    tick(conn, s, Site({}), mail, fetch_linkedin=lambda conn, s: {
+        "jobs": [job("linkedin", "1")], "refreshed": {}, "found": 1, "errors": [], "skipped": None})
+    mail.down = None
+    for s.email_cutoff in (90, 40):
+        assert tick(conn, s, Site({}), mail, 15)["emailed"] == 0
 
 
 def test_two_copies_that_now_fit_are_sent_once(conn, s, mail):
