@@ -87,6 +87,7 @@ def read_config() -> dict:
     out["SCHEDULE_PLATFORM"] = env.get("SCHEDULE_PLATFORM") or config.SCHEDULE_PLATFORM
     out["this_platform"] = schedule.this_platform()  # .env may have come from another computer
     out["SCHEDULE_HOURS"] = float(env.get("SCHEDULE_HOURS") or 2)
+    out["AUTO_CHECKS"] = config.auto_checks(env.get("AUTO_CHECKS"))
     for k, d in config.SCORE_DEFAULTS.items():
         out[k] = float(env[k]) if env.get(k) else d
     out["email_cutoff"] = s.email_cutoff
@@ -127,6 +128,10 @@ def validate(body: dict) -> tuple[dict, float | None]:
         env["SCHEDULE_PLATFORM"] = body["SCHEDULE_PLATFORM"]
     if "SCHEDULE_HOURS" in body:
         env["SCHEDULE_HOURS"] = _num(body, "SCHEDULE_HOURS", 1, 23, True)
+    if "AUTO_CHECKS" in body:
+        if body["AUTO_CHECKS"] not in config.AUTO_CHOICES:
+            raise ValueError(f"AUTO_CHECKS must be one of {', '.join(config.AUTO_CHOICES)}")
+        env["AUTO_CHECKS"] = body["AUTO_CHECKS"]
     for k in EMAIL_KEYS:
         v = str(body.get(k) or "").strip()
         if v and not EMAIL_RE.match(v):
@@ -181,23 +186,34 @@ def apply_profile(text: str, prof: dict, cutoff) -> str:
     return settings.set_value(text, "email_cutoff", "" if cutoff is None else f"{cutoff:g}")
 
 
+OFF_MESSAGE = "Automatic checks are off. Nothing runs until you start a check yourself."
+
+
 def apply_schedule(env: dict, upgrade=False) -> str | None:
-    """Install this computer's scheduled job if it's missing. The hours are read from .env at each check, so only a schedule
-    from version 0.2 or older, which runs every N hours, needs replacing when they change, or when
-    setup (upgrade) has just promised 15-minute checks.
+    """Install this computer's scheduled job if it's missing, or remove it if automatic checks are off. The hours, and whether
+    companies wait for the job boards, are read from .env at each check, so only a schedule from version 0.2 or older, which
+    runs every N hours, needs replacing: when they change, or when a choice was just made on the page or in setup (upgrade).
     Returns a message for the page, or None when nothing changed."""
     platform, hours = env.get("SCHEDULE_PLATFORM"), env.get("SCHEDULE_HOURS")
+    auto = config.auto_checks(env.get("AUTO_CHECKS"))
+    off = auto == "off"
     if platform is None or hours is None:
         return None
     if platform != schedule.this_platform():
         return (f"Schedule saved for {platform} but not applied: this computer is {schedule.this_platform()}. "
-                f"Run `python -m collector schedule install` on the {platform} computer.")
+                f"Run `python -m collector schedule {'uninstall' if off else 'install'}` on the {platform} computer.")
     have = schedule.installed_minutes()
-    if have == config.TICK_MINUTES or (have == hours * 60 and not upgrade):
+    if off and have is None:
+        return OFF_MESSAGE if upgrade else None
+    if not off and (have == config.TICK_MINUTES or (have == hours * 60 and auto == "15min" and not upgrade)):
         return None  # reinstalling would start an unneeded run
-    if _lock_held():
-        return "Settings saved, but the schedule wasn't applied: a check is running. Try again in a few minutes."
+    if _lock_held():  # replacing or removing the job would stop a check it started
+        return ("Settings saved, but the schedule wasn't applied: a check is running, and it will finish. "
+                "Save again in a few minutes.")
     try:
+        if off:
+            schedule.uninstall()
+            return OFF_MESSAGE
         return schedule.install(platform)
     except (SystemExit, subprocess.CalledProcessError, OSError) as e:
         detail = getattr(e, "stderr", None) or e
@@ -211,6 +227,8 @@ def schedule_state() -> dict:
 
 
 def upgrade_schedule() -> dict:
+    if read_config()["AUTO_CHECKS"] == "off":
+        raise ValueError("Automatic checks are off. Turn them on in Settings, under This computer.")
     if _lock_held():  # replacing the job would stop a check it started, and lose what that check found
         raise Busy("A check is running. Try again in a few minutes.")
     try:
@@ -222,7 +240,7 @@ def upgrade_schedule() -> dict:
 
 def save_config(body: dict) -> str | None:
     """Saves what the page sent on top of what's saved, so a setup step can send just its own fields.
-    The schedule is (re)applied only when the page sends SCHEDULE_HOURS."""
+    The schedule is (re)applied only when the page sends SCHEDULE_HOURS or AUTO_CHECKS."""
     cur = read_config()
     merged = {**cur, **body, "profile": {**cur["profile"], **(body.get("profile") or {})}}
     env, cutoff = validate(merged)
@@ -231,7 +249,9 @@ def save_config(body: dict) -> str | None:
     prof["target_companies"] = "; ".join(filter(None, [prof["target_companies"], *unread]))
     update_env(ENV_PATH, env)
     _atomic_write(config.PROFILE_PATH, apply_profile(profile_text(), prof, cutoff))
-    return apply_schedule(env, bool(body.get("SCHEDULE_UPGRADE"))) if "SCHEDULE_HOURS" in body else None
+    if not body.keys() & {"SCHEDULE_HOURS", "AUTO_CHECKS"}:
+        return None
+    return apply_schedule(env, bool(body.get("SCHEDULE_UPGRADE")) or env["AUTO_CHECKS"] != cur["AUTO_CHECKS"])
 
 
 # --- queries ------------------------------------------------------------------
@@ -326,7 +346,7 @@ def _start_run() -> bool:
     if _lock_held():
         if last and last[0]["quick"] and not last[0]["finished_at"]:
             RUN["watching"] = False
-            raise Busy("A quick check of your companies is running. Try again in a few minutes.")
+            raise Busy("A quick check is running. Try again in a few minutes.")
         RUN["proc"] = None
         if last and not last[0]["finished_at"]:  # the check we join already wrote its run row
             RUN["after_id"] -= 1
@@ -369,7 +389,7 @@ def run_status(conn) -> dict:
         "SELECT 1 FROM runs WHERE id > ? AND quick", (RUN["after_id"],)).fetchone() is not None
     mine = row is not None and row["finished_at"]
     return {"running": running, "lines": lines[-8:], "run": dict(row) if mine and not running else None,
-            "quick": quick}  # quick: a 15-minute check got there first, so the full one didn't run
+            "quick": quick}  # quick: a scheduled check got there first, so the full one didn't run
 
 
 # --- HTTP ---------------------------------------------------------------------

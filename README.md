@@ -1,6 +1,6 @@
 # JobCollector: Self-Hosted Job Search Automation for LinkedIn, Indeed and Glassdoor
 
-**Get the jobs that match you emailed as they appear: companies you choose are checked every 15 minutes, and LinkedIn, Indeed, Glassdoor, Randstad and Robert Half every few hours. No login, no AI, no subscription.**
+**Get the jobs that match you emailed as they appear: companies you choose are checked every 15 minutes (or less often, if you like), and LinkedIn, Indeed, Glassdoor, Randstad and Robert Half every few hours. No login, no AI, no subscription.**
 
 [![tests](https://github.com/talhaimran/JobCollector/actions/workflows/tests.yml/badge.svg)](https://github.com/talhaimran/JobCollector/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/talhaimran/JobCollector)](https://github.com/talhaimran/JobCollector/releases/latest)
@@ -38,14 +38,14 @@
 
 Checking LinkedIn, Indeed, Glassdoor and a dozen company career pages every day takes time, and the built-in job alerts are noisy: they ignore your salary floor, mix in titles you don't want and send the same reposted job three times.
 
-JobCollector is a **self-hosted job scraper and job alert tool** written in Python. Every 15 minutes it checks the career pages of the companies you picked, and every 2 hours the job boards. It removes duplicates across sites, applies your hard filters (title, location, remote / hybrid / on-site, salary, dealbreakers), gives each job a keyword match score and **emails you only the new jobs worth reading**. Everything is stored in a local SQLite database you own, so you can see why each job was rejected.
+JobCollector is a **self-hosted job scraper and job alert tool** written in Python. By default it checks the career pages of the companies you picked every 15 minutes, and the job boards every 2 hours. It removes duplicates across sites, applies your hard filters (title, location, remote / hybrid / on-site, salary, dealbreakers), gives each job a keyword match score and **emails you only the new jobs worth reading**. Everything is stored in a local SQLite database you own, so you can see why each job was rejected.
 
 It never logs in to any site and uses no AI or paid API. It runs on your own Mac or Windows PC.
 
 ## Features
 
 - **Multi-source job aggregation:** LinkedIn (its own rate-limited client), Indeed and Glassdoor via [JobSpy](https://github.com/speedyapply/JobSpy), Randstad and Robert Half Canada, and the public career pages of the companies you pick, on **Greenhouse, Lever, Ashby, Workday, Dayforce and Phenom**.
-- **Companies to watch:** tick employers from a list of over 120, or add one by pasting a link to its careers page. New jobs there reach you in about 15 minutes.
+- **Companies to watch:** tick employers from a list of over 120, or add one by pasting a link to its careers page. New jobs there reach you in about 15 minutes, unless you turn the 15-minute checks off.
 - **Cross-site de-duplication:** a company + title + city fingerprint catches the same job on two boards and reposts.
 - **Hard filters:** target and excluded titles, accepted cities, "remote in" countries, work model, employment type, CAD salary floor, excluded companies and dealbreaker phrases. Every rejected job keeps its `filter_reason`.
 - **Keyword pre-score (0–100):** must-have keyword matches plus title match, with weights you tune from a live preview.
@@ -87,7 +87,7 @@ No terminal needed.
    2. the job titles you want, where, and remote / hybrid / on-site;
    3. companies to watch, if you like (you can skip this);
    4. your Gmail details, with a Gmail [app password](https://myaccount.google.com/apppasswords) (not your normal password) and a *Send test email* button. You can skip email, but then Job Collector won't send you any updates: new jobs only show on the page;
-   5. how often to check the job boards (every 2 hours by default). This sets up the schedule on your computer;
+   5. automatic checks: companies every 15 minutes, companies together with the job boards, or off; and how often to check the job boards (every 2 hours by default). This sets up the schedule on your computer;
    6. **Find jobs now** runs the first check while you watch.
 
    Everything can be changed later under **Settings** (and **Run setup again** is there too).
@@ -98,7 +98,7 @@ To open the page again later, double-click the launcher again; if the page is al
 
 When a new release is out, a banner at the top of the page says so (the page asks GitHub at most once a day). Open **Settings → This computer** and click **Update now**, or run `.venv/bin/python -m collector update` (Windows: `.venv\Scripts\python -m collector update`; add `--check` to only see whether there's a newer version). Then close the launcher window and double-click the launcher again to finish.
 
-An update replaces Job Collector's own files with the release's. Your `.env` (Gmail details), job search settings, saved jobs and logs stay as they are, and the schedule keeps working. The replaced files are kept in `.update-backup/` until the next update. If an update is interrupted (the computer shuts down or the app is force-closed partway), open `.update-backup/<old version>/` and move everything in it back into the Job Collector folder, replacing what's there; or download the latest release by hand and copy your `.env`, `candidate-profile.md` and `data/` folder across. It won't update while a job check is running, or in a folder cloned with git (use `git pull` there). Version 0.1.0 can't update itself: download the latest release once by hand (step 1), then copy your `.env`, `candidate-profile.md` and `data/` folder from the old folder into the new one before you open it.
+An update replaces Job Collector's own files with the release's. Your `.env` (Gmail details), job search settings, saved jobs and logs stay as they are, and automatic checks stay as you set them, on or off. The replaced files are kept in `.update-backup/` until the next update. If an update is interrupted (the computer shuts down or the app is force-closed partway), open `.update-backup/<old version>/` and move everything in it back into the Job Collector folder, replacing what's there; or download the latest release by hand and copy your `.env`, `candidate-profile.md` and `data/` folder across. It won't update while a job check is running, or in a folder cloned with git (use `git pull` there). Version 0.1.0 can't update itself: download the latest release once by hand (step 1), then copy your `.env`, `candidate-profile.md` and `data/` folder from the old folder into the new one before you open it.
 
 ### For developers
 
@@ -174,6 +174,7 @@ A run searches each location and "Remote in" country once per search title. Targ
 | `SCHEDULE_PLATFORM` | `mac` | `mac` or `windows`; the setup screens use the computer you're on, and *This computer* tab can change it |
 | `LINKEDIN_LIGHT` | `false` | trial: one small LinkedIn search every 30 minutes instead of a big sweep every 4 hours |
 | `SCHEDULE_HOURS` | `2` | how often to check the job boards; also on the settings page |
+| `AUTO_CHECKS` | `15min` | `15min`: watched companies every 15 minutes; `boards`: together with the job boards; `off`: no automatic checks. Change it on the settings page or with `collector schedule`, which also install or remove the scheduled job |
 | `SCORE_WEIGHT_KEYWORDS` | `0.7` | keyword share of the pre-score (title gets the rest) |
 | `KEYWORD_FULL_MARKS` | `10` | keyword matches that give 100 |
 | `TITLE_EXACT_SCORE`, `TITLE_CONTAINED_SCORE` | `100`, `70` | title scores; easiest to set from the settings page |
@@ -193,9 +194,15 @@ Search wide, accept narrowly. Jobs from inside the radius but outside your accep
 
 ### Timing
 
-The scheduled job wakes every 15 minutes and checks only what is due: companies you watch every time, the job boards every `SCHEDULE_HOURS`, LinkedIn by its own wait. If nothing is due it stops at once and leaves no run record. An email that couldn't be sent goes out at the next check, without any jobs your settings have since ruled out. After you change titles, filters, keywords, scoring or the cutoff, jobs found in the last 3 days that the old settings rejected or scored too low are checked again, and new matches are emailed. The first check after updating the app does the same once for rejected jobs. **Find jobs now** and `collector run` check everything, except that LinkedIn keeps its own wait. The computer must be on and awake; after sleep, the next check covers everything that is due.
+The scheduled job wakes every 15 minutes and checks only what is due: companies you watch every time, the job boards every `SCHEDULE_HOURS`, LinkedIn by its own wait. **Settings → This computer → Automatic checks** changes that:
 
-Updating from version 0.2 or older? Your schedule keeps its old timing until you click **Turn on 15-minute checks** in Settings (or run `collector schedule install`).
+- **On: companies every 15 minutes** (the default).
+- **On: companies with the job boards**: both every `SCHEDULE_HOURS`. The job still wakes every 15 minutes, to resend an email that failed, apply changed settings or do a LinkedIn search that is due, but it doesn't read the companies' pages in between.
+- **Off**: the scheduled job is removed, and nothing is checked or emailed until you click **Find jobs now** or run `collector run`. It stays off when you save other settings or update the app.
+
+If nothing is due it stops at once and leaves no run record. An email that couldn't be sent goes out at the next check, without any jobs your settings have since ruled out. After you change titles, filters, keywords, scoring or the cutoff, jobs found in the last 3 days that the old settings rejected or scored too low are checked again, and new matches are emailed. The first check after updating the app does the same once for rejected jobs. **Find jobs now** and `collector run` check everything, except that LinkedIn keeps its own wait. The computer must be on and awake; after sleep, the next check covers everything that is due.
+
+Updating from version 0.2 or older? Your schedule keeps its old timing until you click **Turn on 15-minute checks** in Settings, choose another kind of automatic checks there, or turn them off (or run `collector schedule install`).
 
 ### Companies to watch
 
@@ -299,18 +306,18 @@ Note that Glassdoor returns no descriptions (JobSpy 1.4.1), so Glassdoor jobs sc
 
 The launcher (or `.venv/bin/python -m collector ui`) serves a page on `http://127.0.0.1:8765`. It listens only on your own computer and rejects requests from other sites. Close the launcher window (or press Ctrl+C) to stop it.
 
-- **Setup**: opens by itself the first time, when there's no profile yet. Six screens: the data folder, the job you want (titles, *Near*, *Within (miles)*, remote / hybrid / on-site), companies to watch, email (with *Send test email*; *Skip email* warns that you then get no updates), how often to check (this installs the schedule on this computer), and **Find jobs now**, which runs the first check and shows its progress and result. **Run setup again** on the Settings page reopens it with your current settings filled in.
+- **Setup**: opens by itself the first time, when there's no profile yet. Six screens: the data folder, the job you want (titles, *Near*, *Within (miles)*, remote / hybrid / on-site), companies to watch, email (with *Send test email*; *Skip email* warns that you then get no updates), automatic checks and how often (this installs the schedule on this computer, or removes it if you choose *Off*), and **Find jobs now**, which runs the first check and shows its progress and result. **Run setup again** on the Settings page reopens it with your current settings filled in.
 
 - **Jobs found**: every saved job, filtered by date found or date posted (Today, Since yesterday, 7 days, 30 days, All, or a custom range). Click a rejection reason to list those jobs, and click *description* to read the text the keyword and dealbreaker checks saw. *Recent runs* lists per-source counts and errors.
 ![JobCollector settings page with a live preview of which jobs would be emailed](docs/settings.png)
 
 - **Settings**: six tabs, saved together with one **Save settings** button (a dot marks tabs with unsaved changes):
   - *Search*: job titles to look for, titles to skip, search locations and radius.
-  - *Companies*: the employers whose careers pages are checked every 15 minutes. Search or open a group and tick them, tick a whole group with *Select all*, or add one by link.
+  - *Companies*: the employers whose careers pages are checked, and when. Search or open a group and tick them, tick a whole group with *Select all*, or add one by link.
   - *Filters*: accepted cities, remote jobs allowed in, work model, employment type, salary floor, jobs and companies to skip.
   - *Match score*: keywords, weights, title scores and the lowest score to email.
   - *Email*: send from / send to, the Gmail address and app password, and *Send test email*. If email isn't set up, a note says Job Collector won't send updates.
-  - *This computer*: the data folder, and the schedule (computer and hours).
+  - *This computer*: the data folder, updates, and the schedule (automatic checks on or off, computer and hours).
 
   The app password is never sent back to the page: leave the field blank to keep the saved one. The preview beside the tabs re-runs the filters and scores on saved jobs with your unsaved values.
 
@@ -343,12 +350,12 @@ No profile yet? The setup screens (or saving *Settings*) create `candidate-profi
 
 ## Scheduling (macOS or Windows)
 
-The setup screens install the schedule for you. It wakes every 15 minutes and checks [what is due](#timing), so changing the hours in *Settings → This computer* needs no reinstall. From a terminal, set `SCHEDULE_PLATFORM` in `.env`, then:
+The setup screens install the schedule for you. It wakes every 15 minutes and checks [what is due](#timing), so changing the hours in *Settings → This computer* needs no reinstall. Choosing *Off* there removes it; while a check is running that has to wait, and the page says so. From a terminal, set `SCHEDULE_PLATFORM` in `.env`, then:
 
 ```bash
-.venv/bin/python -m collector schedule install      # macOS: launchd, runs once now too
-.venv/bin/python -m collector schedule status
-.venv/bin/python -m collector schedule uninstall
+.venv/bin/python -m collector schedule install      # turns automatic checks on (macOS: launchd, runs once now too)
+.venv/bin/python -m collector schedule status       # the setting, and what is installed
+.venv/bin/python -m collector schedule uninstall    # turns them off, and they stay off
 ```
 
 On Windows run the same with `.venv\Scripts\python`. That creates a Task Scheduler task called *JobCollector* that runs `windows\run-collector.pyw` every 15 minutes without opening a window. Installing again replaces the old schedule. If `SCHEDULE_PLATFORM` doesn't match the computer, the command refuses.

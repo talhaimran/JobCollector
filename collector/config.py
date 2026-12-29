@@ -87,4 +87,16 @@ SEND_PARTIAL_SCORES = os.getenv("SEND_PARTIAL_SCORES", "false").lower() == "true
 # --- Schedule: `python -m collector schedule install` --------------------
 SCHEDULE_PLATFORM = os.getenv("SCHEDULE_PLATFORM") or ("windows" if sys.platform == "win32" else "mac")
 SCHEDULE_HOURS = float(os.getenv("SCHEDULE_HOURS", "2"))  # the job boards; see TICK_MINUTES
-TICK_MINUTES = 15  # the scheduled job wakes this often and checks only what is due (watched companies: every time)
+TICK_MINUTES = 15  # the scheduled job wakes this often and checks only what is due (see AUTO_CHECKS)
+AUTO_CHOICES = {"15min": "on, watched companies every 15 minutes",
+                "boards": "on, watched companies together with the job boards",
+                "off": "off, nothing runs until you start a check"}
+
+
+def auto_checks(value: str | None) -> str:
+    """The Automatic checks choice; missing (from before the setting) or unreadable means the default."""
+    value = (value or "").strip().lower()
+    return value if value in AUTO_CHOICES else "15min"
+
+
+AUTO_CHECKS = auto_checks(os.getenv("AUTO_CHECKS"))

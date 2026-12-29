@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 # columns added after the first release: (table, column, definition)
 MIGRATIONS = [("jobs", "score_partial", "INTEGER DEFAULT 0"), ("jobs", "description_tries", "INTEGER DEFAULT 0"),
               ("jobs", "send_pending", "INTEGER DEFAULT 0"),  # 1 from being saved as a match until its email has gone out
-              ("runs", "quick", "INTEGER DEFAULT 0")]  # quick: a 15-minute check that skipped the job boards
+              ("runs", "quick", "INTEGER DEFAULT 0")]  # quick: a scheduled check that skipped the job boards
 
 JOB_COLS = ["source", "source_job_id", "url", "title", "company", "location", "work_model",
             "employment_type", "salary_min", "salary_max", "salary_currency", "salary_interval",
