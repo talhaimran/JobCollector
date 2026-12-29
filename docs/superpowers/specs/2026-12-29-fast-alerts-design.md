@@ -18,7 +18,7 @@ appears, are supported but nobody can set them up from the page, and none are se
 ## Non-goals
 
 - Signing in to LinkedIn (on hold), letting an AI run the app (later), phone notifications.
-- Workday and other career systems. That is the next piece of work, because banks and many large employers use them.
+- Career systems other than Greenhouse, Lever, Ashby and Workday.
 
 ## Anti-goals
 
@@ -53,7 +53,7 @@ appears, are supported but nobody can set them up from the page, and none are se
 - The list ships in `collector/companies.json` (name, system, board) and grows with releases. Every entry is checked against
   the live feed before it goes in.
 - Ticks are saved in the profile's existing `Target companies` line, so hand-edited entries keep working and show as ticked.
-- Adding by link accepts Greenhouse, Lever and Ashby addresses, checks the feed works, and otherwise says that the company's
+- Adding by link accepts Greenhouse, Lever, Ashby and Workday addresses, checks the feed works, and otherwise says that the company's
   system isn't supported yet.
 - A company whose feed fails three times in a row shows "Couldn't be read" beside it. The others carry on.
 - Nothing is ticked by default.
@@ -62,6 +62,17 @@ appears, are supported but nobody can set them up from the page, and none are se
 
 Ask for the short job list first, and get descriptions only for new jobs whose title fits. Send the feed's version tag (ETag)
 where supported, so an unchanged list costs almost nothing.
+
+### Workday
+
+Large insurers and other big employers use Workday, so it is part of this work. A new source, `collector/sources/workday.py`,
+reads the same public job search that a company's own careers page uses, with no sign-in. It searches for the target titles,
+newest first, and opens only new jobs that pass the filters. Workday gives rough dates ("Posted Today"), so a job counts as
+new when it hasn't been seen before; the first check of a newly ticked company emails only jobs posted today or yesterday.
+A profile entry looks like `Manulife | workday | manulife.wd3/MFCJH_Jobs`.
+
+Checked on 2026-12-29: Manulife, Sun Life and Intact answer. Canada Life, Equitable, Definity, Co-operators, GreenShield and
+TELUS Health didn't at the addresses tried; their real systems still need finding.
 
 ### LinkedIn
 
@@ -79,7 +90,7 @@ unreliable filter. Such jobs are still sent quickly but say "Remote not confirme
 
 ### Tests
 
-Which sources are due, doubling and halving the LinkedIn wait, saving and loading ticks, adding by link, one failing company,
+Which sources are due, reading Workday lists, doubling and halving the LinkedIn wait, saving and loading ticks, adding by link, one failing company,
 and the unconfirmed label. No test uses the network. Schedule changes are checked by hand on a Mac; the Windows command is
 unit-tested and needs one check on a real Windows machine.
 
@@ -90,5 +101,8 @@ Faire, GitLab, Kepler, Konrad, Lightspeed, Magnet Forensics, Masabi, Okta, Stack
 
 Also readable, with jobs in Canada: 1Password, Achievers, Affirm, Auvik, Coinbase, D2L, Float, Geotab, Hootsuite, Instacart,
 Jobber, League, Miovision, Neo Financial, PointClickCare, Samsara, Tailscale, Thinkific, Trulioo, Waabi, Wealthsimple.
+
+Added after checking more employers, insurance and health first: PolicyMe, Zensurance, Alan, Felix Health, Maple, Absorb
+Software, Capco, Jobgether (reposts other companies' jobs). With Workday: Manulife, Sun Life, Intact.
 
 Readable but with no Canadian jobs that day, so left out: KOHO, Mistplay, Super.com.
